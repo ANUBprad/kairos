@@ -33,8 +33,8 @@ import {
   useImportNotionSource,
   useImportGithubSource,
 } from "../hooks/use-sources";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { apiClient } from "@/lib/api-client";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, apiClient } from "@/lib/api-client";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { NotionTokenGuideModal } from "./notion-token-guide-modal";
 import {
@@ -141,6 +141,15 @@ interface GithubReposPage {
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
+}
+
+/** Provider authorization/configuration failures must stop automatic Drive polls. */
+function getDriveConnectionIssue(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const action = (error.details as { action?: unknown } | null)?.action;
+  const requiresAttention =
+    error.status === 403 || action === "reconnect" || action === "enable_api";
+  return requiresAttention ? getErrorMessage(error, "Google Drive needs attention.") : null;
 }
 
 /** Returns to the current workspace without replaying a stale OAuth result. */
@@ -369,6 +378,15 @@ export function AddSourceDialog({
   // Debounce keystrokes and abort superseded requests instead of firing one
   // provider call per character.
   const debouncedDriveSearch = useDebouncedValue(driveSearch, 300);
+  const queryClient = useQueryClient();
+  // Any cached Drive failure disables future polls for this provider until an
+  // explicit recovery action clears it, including after changing the search.
+  const driveConnectionIssue =
+    queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["google-drive-files"] })
+      .map((query) => getDriveConnectionIssue(query.state.error))
+      .find((issue): issue is string => issue !== null) ?? null;
   const driveFilesQuery = useInfiniteQuery<DriveFilesPage>({
     queryKey: ["google-drive-files", debouncedDriveSearch],
     queryFn: ({ pageParam, signal }) =>
@@ -382,9 +400,21 @@ export function AddSourceDialog({
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextPageToken ?? undefined,
     enabled:
-      isDialogOpen && activeTab === "google-drive" && !!integrations?.googleDrive?.connected,
+      isDialogOpen &&
+      activeTab === "google-drive" &&
+      !!integrations?.googleDrive?.connected &&
+      !driveConnectionIssue,
+    retry: (failureCount, error) =>
+      getDriveConnectionIssue(error) === null ? failureCount < 2 : false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
   });
   const driveFiles = driveFilesQuery.data?.pages.flatMap((page) => page.files) ?? [];
+
+  const driveConnectedForUi =
+    !!integrations?.googleDrive?.connected && !driveConnectionIssue;
+  const driveNeedsReconnectForUi =
+    !!integrations?.googleDrive?.needsReconnect || Boolean(driveConnectionIssue);
 
   // Query Notion pages when Notion tab is active and connected
   const {
@@ -829,25 +859,26 @@ export function AddSourceDialog({
               onRetry={() => void refetchIntegrations()}
             >
               <div className="space-y-4">
-              {!integrations?.googleDrive?.connected ? (
+              {!driveConnectedForUi ? (
                 <div className="space-y-4 rounded-2xl border border-border bg-brand-quiet p-8 text-center">
                   <div className="flex justify-center">
                     <ConnectionState
-                      connected={integrations?.googleDrive?.connected}
-                      needsReconnect={integrations?.googleDrive?.needsReconnect}
+                      connected={false}
+                      needsReconnect={driveNeedsReconnectForUi}
                     />
                   </div>
                   <GoogleDriveIcon size={48} className="mx-auto" />
                   <div className="space-y-1">
                     <h3 className="kairos-section-title text-sm text-primary">
-                      {integrations?.googleDrive?.needsReconnect
+                      {driveNeedsReconnectForUi
                         ? "Reconnect your Google Drive"
                         : "Connect your Google Drive"}
                     </h3>
                     <p className="mx-auto max-w-sm text-[11px] text-muted-foreground">
-                      {integrations?.googleDrive?.needsReconnect
-                        ? "Your saved Google Drive authorization is no longer usable. Reconnect to browse files again."
-                        : "Import Google Docs and PDFs directly into your Kairos sources with one click."}
+                      {driveConnectionIssue ??
+                        (integrations?.googleDrive?.needsReconnect
+                          ? "Your saved Google Drive authorization is no longer usable. Reconnect to browse files again."
+                          : "Import Google Docs and PDFs directly into your Kairos sources with one click.")}
                     </p>
                   </div>
                   <button
@@ -855,17 +886,35 @@ export function AddSourceDialog({
                     onClick={handleConnectGoogleDrive}
                     className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[var(--shadow-panel)] transition-colors hover:opacity-90 motion-reduce:transition-none"
                   >
-                    {integrations?.googleDrive?.needsReconnect
+                    {driveNeedsReconnectForUi
                       ? "Reconnect Google Drive"
                       : "Connect Google Drive"}
                   </button>
+                  {driveConnectionIssue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        for (const query of queryClient
+                          .getQueryCache()
+                          .findAll({ queryKey: ["google-drive-files"] })) {
+                          query.reset();
+                        }
+                        void refetchIntegrations();
+                        void driveFilesQuery.refetch();
+                      }}
+                      className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+                    >
+                      <RefreshCw className="size-3" aria-hidden="true" />
+                      Check connection again
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
                     <ConnectionState
-                      connected={integrations?.googleDrive?.connected}
-                      needsReconnect={integrations?.googleDrive?.needsReconnect}
+                      connected={driveConnectedForUi}
+                      needsReconnect={driveNeedsReconnectForUi}
                     />
                     <span className="truncate text-[11px] text-muted-foreground">
                       {integrations?.googleDrive?.account?.metadata?.email || "Google Drive"}

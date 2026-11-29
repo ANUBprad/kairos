@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ValidationError } from "../types/app-error.js";
+import { ProviderError, ValidationError } from "../types/app-error.js";
 import { providerFetch } from "../lib/provider-http.js";
 import {
     GOOGLE_DRIVE_MAX_FILE_BYTES,
@@ -80,8 +80,9 @@ describe("Google Drive integration", () => {
         await assert.rejects(
             () => listGoogleDriveFiles("user-1", "lecture", { deps }),
             (error: unknown) => {
-                assert.ok(error instanceof ValidationError);
-                assert.match(error.message, /access was denied/i);
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 403);
+                assert.match(error.message, /denied access/i);
                 assert.equal(error.message.includes(providerSecret), false);
                 return true;
             },
@@ -115,7 +116,8 @@ describe("Google Drive integration", () => {
             await assert.rejects(
                 () => listGoogleDriveFiles("user-1", undefined, { deps }),
                 (error: unknown) => {
-                    assert.ok(error instanceof ValidationError);
+                    assert.ok(error instanceof ProviderError);
+                    assert.equal(error.statusCode, 403);
                     assert.match(error.message, /needs read permission/i);
                     assert.equal(error.message.includes(providerSecret), false);
                     return true;
@@ -128,6 +130,79 @@ describe("Google Drive integration", () => {
         const logged = warnings.join("\n");
         assert.match(logged, /"reasonCode":"insufficientPermissions"/);
         assert.equal(logged.includes(providerSecret), false);
+    });
+
+    it("reads nested Google reason codes for a disabled Drive API", async () => {
+        const providerSecret = "project-number-must-not-escape";
+        const deps = {
+            now: () => NOW,
+            findAccount: async () => fakeAccount(),
+            fetch: async () =>
+                jsonResponse(
+                    {
+                        error: {
+                            code: 403,
+                            message: providerSecret,
+                            errors: [
+                                {
+                                    reason: "accessNotConfigured",
+                                    message: providerSecret,
+                                },
+                            ],
+                        },
+                    },
+                    403,
+                ),
+        } as unknown as GoogleDriveDeps;
+
+        await assert.rejects(
+            () => listGoogleDriveFiles("user-1", undefined, { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 403);
+                assert.match(error.message, /disabled/i);
+                assert.equal(error.message.includes(providerSecret), false);
+                assert.deepEqual(error.details, {
+                    provider: "GOOGLE_DRIVE",
+                    status: 403,
+                    reasonCode: "accessNotConfigured",
+                    action: "enable_api",
+                });
+                return true;
+            },
+        );
+    });
+
+    it("reads nested Google reason codes for insufficient Drive permissions", async () => {
+        const deps = {
+            now: () => NOW,
+            findAccount: async () => fakeAccount(),
+            fetch: async () =>
+                jsonResponse(
+                    {
+                        error: {
+                            errors: [{ reason: "insufficientPermissions" }],
+                        },
+                    },
+                    403,
+                ),
+        } as unknown as GoogleDriveDeps;
+
+        await assert.rejects(
+            () => listGoogleDriveFiles("user-1", undefined, { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 403);
+                assert.match(error.message, /needs read permission/i);
+                assert.deepEqual(error.details, {
+                    provider: "GOOGLE_DRIVE",
+                    status: 403,
+                    reasonCode: "insufficientPermissions",
+                    action: "reconnect",
+                });
+                return true;
+            },
+        );
     });
 
     it("clears a revoked Drive account when refresh is rejected", async () => {
@@ -153,7 +228,8 @@ describe("Google Drive integration", () => {
         await assert.rejects(
             () => listGoogleDriveFiles("user-1", undefined, { deps }),
             (error: unknown) => {
-                assert.ok(error instanceof ValidationError);
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 401);
                 assert.match(error.message, /reconnect/i);
                 return true;
             },

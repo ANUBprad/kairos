@@ -1,9 +1,20 @@
-import { getClientEnv } from "@/lib/env";
+import { getClientEnv } from "./env.js";
 
 const API_BASE_URL = getClientEnv().apiUrl;
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public details?: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
 }
 
 export async function apiClient<T>(
@@ -40,17 +51,25 @@ export async function apiClient<T>(
 
   if (!response.ok) {
     let errorMessage = `Request failed with status ${response.status}`;
+    let details: unknown;
     try {
-      const errorData = await response.json();
-      if (errorData && typeof errorData === "object" && "message" in errorData) {
-        errorMessage = String(errorData.message);
-      } else if (errorData && typeof errorData === "object" && "error" in errorData) {
-        errorMessage = String(errorData.error);
+      const errorData = (await response.json()) as {
+        message?: unknown;
+        error?: unknown;
+        details?: unknown;
+      } | null;
+      if (errorData && typeof errorData === "object") {
+        if (typeof errorData.message === "string") {
+          errorMessage = errorData.message;
+        } else if (typeof errorData.error === "string") {
+          errorMessage = errorData.error;
+        }
+        details = errorData.details;
       }
     } catch {
       // ignore json parse error
     }
-    throw new Error(errorMessage);
+    throw new ApiError(response.status, errorMessage, details);
   }
 
   // Handle empty responses

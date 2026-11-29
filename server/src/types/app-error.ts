@@ -30,6 +30,22 @@ export class UnauthorizedError extends AppError {
     }
 }
 
+/**
+ * A provider rejected an upstream request. The HTTP status mirrors the
+ * provider status while `details` carries only allowlisted, actionable metadata.
+ */
+export class ProviderError extends AppError {
+    constructor(
+        provider: string,
+        status: number,
+        message: string,
+        details: Record<string, unknown> = {},
+    ) {
+        super(status, message, { ...details, provider, status });
+        this.name = "ProviderError";
+    }
+}
+
 export class ConflictError extends AppError {
     constructor(message = "Conflict") {
         super(409, message);

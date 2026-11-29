@@ -8,7 +8,7 @@ import {
     upsertConnectedAccountRecord,
 } from "../repository/integration.repository.js";
 import { extractText } from "unpdf";
-import { NotFoundError, ValidationError } from "../types/app-error.js";
+import { NotFoundError, ProviderError, ValidationError } from "../types/app-error.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { logger } from "../lib/logger.js";
 import { providerFetch } from "../lib/provider-http.js";
@@ -106,6 +106,38 @@ export function getGoogleDriveAuthUrl(state: string): string {
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
+const PROVIDER_REASON_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+/**
+ * Reads only allowlisted reason codes from Google's nested error envelope.
+ * Messages, project identifiers, and other provider details are discarded.
+ */
+function extractGoogleReason(body: string): string | null {
+    try {
+        const parsed = JSON.parse(body) as {
+            error?: {
+                reason?: unknown;
+                errors?: Array<{ reason?: unknown } | null>;
+            };
+        };
+        const candidates: unknown[] = [parsed.error?.reason];
+        const nested = parsed.error?.errors;
+        if (Array.isArray(nested)) {
+            for (const item of nested) {
+                candidates.push(item?.reason);
+            }
+        }
+        for (const candidate of candidates) {
+            if (typeof candidate === "string" && PROVIDER_REASON_PATTERN.test(candidate)) {
+                return candidate;
+            }
+        }
+    } catch {
+        // The body is not needed for the safe, status-based message.
+    }
+    return null;
+}
+
 /**
  * Converts a provider response into an actionable, safe client error. Raw
  * provider bodies are never logged or returned because they can contain
@@ -114,19 +146,12 @@ export function getGoogleDriveAuthUrl(state: string): string {
 async function googleProviderError(
     response: Response,
     operation: "token" | "refresh" | "list" | "metadata" | "export" | "download",
-): Promise<ValidationError | NotFoundError> {
+): Promise<ProviderError | NotFoundError> {
     const status = response.status;
     // Consume the body so a failed upstream response cannot leave a socket open.
-    // Only a short, allowlisted provider reason code is retained; the raw body
-    // may contain account details and is never logged or returned.
     let reasonCode: string | null = null;
     try {
-        const body = (await response.text()).slice(0, 4096);
-        const parsed = JSON.parse(body) as { error?: { reason?: unknown } };
-        const reason = parsed?.error?.reason;
-        if (typeof reason === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(reason)) {
-            reasonCode = reason;
-        }
+        reasonCode = extractGoogleReason((await response.text()).slice(0, 4096));
     } catch {
         // The body is not needed for the safe, status-based message.
     }
@@ -140,64 +165,85 @@ async function googleProviderError(
         return new NotFoundError("Google Drive file not found or inaccessible.");
     }
 
-    if (status === 401) {
-        return new ValidationError(
+    if (status === 403 && reasonCode === "accessNotConfigured") {
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
+            "Google Drive API is disabled for this Google Cloud project. Enable the Drive API, then reconnect Google Drive.",
+            { reasonCode, action: "enable_api" },
+        );
+    }
+    if (status === 401 || (status === 403 && reasonCode === "userNotAuthenticated")) {
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
             "Google Drive authorization expired. Reconnect Google Drive to continue.",
-            { provider: "GOOGLE_DRIVE", status },
+            { reasonCode, action: "reconnect" },
+        );
+    }
+    if (
+        status === 403 &&
+        (reasonCode === "insufficientPermissions" || reasonCode === "insufficient_scope")
+    ) {
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
+            "Google Drive needs read permission. Reconnect Google Drive and approve the requested access.",
+            { reasonCode, action: "reconnect" },
         );
     }
     if (status === 403) {
-        if (reasonCode === "insufficientPermissions" || reasonCode === "insufficient_scope") {
-            return new ValidationError(
-                "Google Drive needs read permission. Reconnect Google Drive and approve the requested access.",
-                { provider: "GOOGLE_DRIVE", status, reasonCode },
-            );
-        }
-        if (reasonCode === "userNotAuthenticated") {
-            return new ValidationError(
-                "Google Drive authorization expired. Reconnect Google Drive to continue.",
-                { provider: "GOOGLE_DRIVE", status, reasonCode },
-            );
-        }
-        return new ValidationError(
-            "Google Drive access was denied. Grant read access to the file and try again.",
-            { provider: "GOOGLE_DRIVE", status, reasonCode },
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
+            "Google Drive denied access. Reconnect Google Drive and grant read access.",
+            { reasonCode, action: "reconnect" },
         );
     }
     if (status === 429) {
-        return new ValidationError(
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
             "Google Drive is rate limiting requests. Please try again shortly.",
-            { provider: "GOOGLE_DRIVE", status },
+            { reasonCode, action: "retry" },
         );
     }
     if (status >= 500) {
-        return new ValidationError(
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
             "Google Drive is temporarily unavailable. Please try again.",
-            { provider: "GOOGLE_DRIVE", status },
+            { reasonCode, action: "retry" },
         );
     }
 
     if (operation === "token" || operation === "refresh") {
-        return new ValidationError(
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
             "Google rejected the authorization. Reconnect Google Drive to continue.",
-            { provider: "GOOGLE_DRIVE", status },
+            { reasonCode, action: "reconnect" },
         );
     }
     if (operation === "list") {
-        return new ValidationError(
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
             "Google Drive rejected the file request. Try a shorter search or reconnect Drive.",
-            { provider: "GOOGLE_DRIVE", status },
+            { reasonCode, action: "retry" },
         );
     }
     if (operation === "export" || operation === "download") {
-        return new ValidationError(
+        return new ProviderError(
+            "GOOGLE_DRIVE",
+            status,
             "Google Drive could not export this file. Check its permissions and try again.",
-            { provider: "GOOGLE_DRIVE", status },
+            { reasonCode, action: "retry" },
         );
     }
-    return new ValidationError("Google Drive rejected the request.", {
-        provider: "GOOGLE_DRIVE",
-        status,
+    return new ProviderError("GOOGLE_DRIVE", status, "Google Drive rejected the request.", {
+        reasonCode,
+        action: "retry",
     });
 }
 

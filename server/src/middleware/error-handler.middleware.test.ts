@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import type { NextFunction, Request, Response } from "express";
+import { ProviderError } from "../types/app-error.js";
 
 type Captured = { status: number; body: unknown };
 
@@ -78,5 +79,33 @@ describe("error handler hygiene", () => {
 
         assert.equal(captured.status, 500);
         assert.deepEqual(captured.body, { error: "Internal server error" });
+    });
+
+    it("preserves provider status and allowlisted details for integration failures", async () => {
+        const { errorHandler } = await import("./error-handler.middleware.js");
+        const { res, captured } = fakeResponse();
+
+        errorHandler(
+            new ProviderError(
+                "GOOGLE_DRIVE",
+                403,
+                "Google Drive API is disabled for this Google Cloud project.",
+                { reasonCode: "accessNotConfigured", action: "enable_api" },
+            ),
+            REQ,
+            res,
+            NEXT,
+        );
+
+        assert.equal(captured.status, 403);
+        assert.deepEqual(captured.body, {
+            error: "Google Drive API is disabled for this Google Cloud project.",
+            details: {
+                provider: "GOOGLE_DRIVE",
+                status: 403,
+                reasonCode: "accessNotConfigured",
+                action: "enable_api",
+            },
+        });
     });
 });
