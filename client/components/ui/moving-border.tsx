@@ -1,5 +1,5 @@
 "use client";
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   motion,
   useAnimationFrame,
@@ -8,6 +8,11 @@ import {
   useTransform,
 } from "motion/react";
 import { cn } from "@/lib/utils";
+import {
+  getPathPoint,
+  getUsablePathLength,
+  hasUsablePath,
+} from "./moving-border-geometry";
 
 export function Button({
   borderRadius = "0.75rem",
@@ -21,13 +26,12 @@ export function Button({
 }: {
   borderRadius?: string;
   children: React.ReactNode;
-  as?: any;
+  as?: React.ElementType;
   containerClassName?: string;
   borderClassName?: string;
   duration?: number;
   className?: string;
-  [key: string]: any;
-}) {
+} & Record<string, unknown>) {
   return (
     <Component
       className={cn(
@@ -80,13 +84,12 @@ export function MovingBorderCard({
 }: {
   borderRadius?: string;
   children: React.ReactNode;
-  as?: any;
+  as?: React.ElementType;
   containerClassName?: string;
   borderClassName?: string;
   duration?: number;
   className?: string;
-  [key: string]: any;
-}) {
+} & Record<string, unknown>) {
   return (
     <Component
       className={cn(
@@ -138,33 +141,63 @@ export const MovingBorder = ({
   duration?: number;
   rx?: string;
   ry?: string;
-  [key: string]: any;
-}) => {
-  const pathRef = useRef<any>(null);
+} & React.SVGProps<SVGSVGElement>) => {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const pathRef = useRef<SVGRectElement | null>(null);
   const progress = useMotionValue<number>(0);
+  const [geometryReady, setGeometryReady] = useState(false);
+
+  useEffect(() => {
+    const measure = () => {
+      const ready = hasUsablePath(pathRef.current);
+      setGeometryReady((current) => (current === ready ? current : ready));
+    };
+    measure();
+
+    if (typeof ResizeObserver === "undefined") return;
+    const target = svgRef.current;
+    if (!target) return;
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [rx, ry]);
 
   useAnimationFrame((time) => {
-    const length = pathRef.current?.getTotalLength();
-    if (length) {
-      const pxPerMillisecond = length / duration;
-      progress.set((time * pxPerMillisecond) % length);
+    const length = getUsablePathLength(pathRef.current);
+    if (length === null) {
+      setGeometryReady((current) => (current ? false : current));
+      return;
     }
+    setGeometryReady((current) => (current ? current : true));
+
+    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 2500;
+    const pxPerMillisecond = length / safeDuration;
+    progress.set((time * pxPerMillisecond) % length);
   });
 
   const x = useTransform(
     progress,
-    (val) => pathRef.current?.getPointAtLength(val).x
+    (val) => getPathPoint(pathRef.current, val)?.x ?? 0
   );
   const y = useTransform(
     progress,
-    (val) => pathRef.current?.getPointAtLength(val).y
+    (val) => getPathPoint(pathRef.current, val)?.y ?? 0
   );
 
   const transform = useMotionTemplate`translateX(${x}px) translateY(${y}px) translateX(-50%) translateY(-50%)`;
 
   return (
     <>
+      {!geometryReady && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 border border-border/70"
+          style={{ borderRadius: "inherit" }}
+        />
+      )}
       <svg
+        ref={svgRef}
         xmlns="http://www.w3.org/2000/svg"
         preserveAspectRatio="none"
         className="absolute h-full w-full"

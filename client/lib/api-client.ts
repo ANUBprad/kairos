@@ -1,4 +1,4 @@
-import { getClientEnv } from "./env.js";
+import { getClientEnv } from "./env";
 
 const API_BASE_URL = getClientEnv().apiUrl;
 
