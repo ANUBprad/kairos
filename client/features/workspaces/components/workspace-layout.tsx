@@ -89,11 +89,13 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
 
   // A workspace switch starts from a clean selection for that workspace so
   // IDs from the previous workspace can never be counted or sent to chat.
+  /* eslint-disable react-hooks/set-state-in-effect -- existing workspace-scoped selection reset */
   useEffect(() => {
     initialSelectionDone.current = false;
     knownSourceIds.current = [];
     setSelectedSourceIds([]);
   }, [workspaceId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Restore once per workspace, pruning IDs for sources that no longer exist.
   useEffect(() => {
@@ -163,7 +165,7 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
     setCurrentConversationId,
     deleteConversation,
     clearConversation,
-  } = useChat(workspaceId, undefined, workspace?.defaultModel);
+  } = useChat(workspaceId);
 
   const {
     artifacts,
@@ -198,7 +200,6 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
         workspace={workspace || null}
         sourcesCount={sources.length}
         onUpdateTitle={(title) => updateWorkspace({ title })}
-        onUpdateModel={(defaultModel) => updateWorkspace({ defaultModel })}
       />
 
       {/* Desktop / Tablet: 3-Column Resizable Split View */}
@@ -236,8 +237,6 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
           <ResizablePanel defaultSize="52%" minSize="30%">
             <ChatPanel
               workspaceId={workspaceId}
-              defaultModel={workspace?.defaultModel}
-              onModelChange={(defaultModel) => updateWorkspace({ defaultModel })}
               messages={messages}
               isStreaming={isStreaming}
               onSendMessage={sendMessage}
@@ -309,8 +308,6 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
             {mobileTab === "chat" && (
               <ChatPanel
                 workspaceId={workspaceId}
-                defaultModel={workspace?.defaultModel}
-                onModelChange={(defaultModel) => updateWorkspace({ defaultModel })}
                 messages={messages}
                 isStreaming={isStreaming}
                 onSendMessage={sendMessage}

@@ -3,68 +3,29 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export const CHAT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"] as const;
-export type ChatModelId = (typeof CHAT_MODELS)[number];
-
-export const CHAT_MODEL_LABELS: Record<ChatModelId, string> = {
-    "gemini-3.6-flash": "Gemini 3.6 Flash",
-    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
-};
-
-export const DEFAULT_CHAT_MODEL: ChatModelId = "gemini-3.6-flash";
-
 export type WorkspaceChatPrefs = {
-    model: ChatModelId;
     webSearch: boolean;
 };
 
 export type ChatPreferencesState = {
     byWorkspace: Record<string, WorkspaceChatPrefs>;
-    getPrefs: (
-        workspaceId: string,
-        defaultModel?: string,
-    ) => WorkspaceChatPrefs;
-    setModel: (workspaceId: string, model: ChatModelId) => void;
+    getPrefs: (workspaceId: string) => WorkspaceChatPrefs;
     setWebSearch: (workspaceId: string, enabled: boolean) => void;
 };
 
-export function resolveChatModel(model?: string): ChatModelId {
-    if (model && CHAT_MODELS.includes(model as ChatModelId)) {
-        return model as ChatModelId;
-    }
-
-    // Legacy gpt-* workspace defaults and persisted preferences map to Flash.
-    return DEFAULT_CHAT_MODEL;
-}
-
+/**
+ * Chat model selection is intentionally client-free: the backend resolves the
+ * active provider/model centrally. Persisted model ids are ignored so stale
+ * labels or IDs can never be sent as the model for a chat request.
+ */
 export const useChatPreferences = create<ChatPreferencesState>()(
     persist(
         (set, get) => ({
             byWorkspace: {},
-            getPrefs: (workspaceId, defaultModel) => {
+            getPrefs: (workspaceId) => {
                 const existing = get().byWorkspace[workspaceId];
-                if (existing) {
-                    return {
-                        ...existing,
-                        model: resolveChatModel(existing.model),
-                    };
-                }
-
-                return {
-                    model: resolveChatModel(defaultModel),
-                    webSearch: false,
-                };
+                return { webSearch: existing?.webSearch ?? false };
             },
-            setModel: (workspaceId, model) =>
-                set((state) => ({
-                    byWorkspace: {
-                        ...state.byWorkspace,
-                        [workspaceId]: {
-                            ...state.getPrefs(workspaceId),
-                            model,
-                        },
-                    },
-                })),
             setWebSearch: (workspaceId, webSearch) =>
                 set((state) => ({
                     byWorkspace: {
@@ -76,6 +37,16 @@ export const useChatPreferences = create<ChatPreferencesState>()(
                     },
                 })),
         }),
-        { name: "kairos-chat-preferences" },
+        {
+            name: "kairos-chat-preferences",
+            partialize: (state) => ({
+                byWorkspace: Object.fromEntries(
+                    Object.entries(state.byWorkspace).map(([workspaceId, prefs]) => [
+                        workspaceId,
+                        { webSearch: prefs.webSearch },
+                    ]),
+                ),
+            }),
+        },
     ),
 );

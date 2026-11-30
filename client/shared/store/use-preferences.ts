@@ -6,8 +6,6 @@ interface PreferencesState {
   setViewMode: (mode: "grid" | "list") => void;
   webSearchDefault: boolean;
   setWebSearchDefault: (enabled: boolean) => void;
-  selectedModel: string;
-  setSelectedModel: (model: string) => void;
 }
 
 export const usePreferences = create<PreferencesState>()(
@@ -17,8 +15,6 @@ export const usePreferences = create<PreferencesState>()(
       setViewMode: (mode) => set({ viewMode: mode }),
       webSearchDefault: false,
       setWebSearchDefault: (enabled) => set({ webSearchDefault: enabled }),
-      selectedModel: "gemini-3.6-flash",
-      setSelectedModel: (model) => set({ selectedModel: model }),
     }),
     {
       name: "kairos-preferences",

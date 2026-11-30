@@ -38,13 +38,11 @@ interface WorkspaceHeaderProps {
   workspace: WorkspaceDetail | null;
   sourcesCount: number;
   onUpdateTitle?: (title: string) => Promise<unknown>;
-  onUpdateModel?: (model: string) => Promise<unknown>;
 }
 
 export function WorkspaceHeader({
   workspace,
   sourcesCount,
-  onUpdateModel,
 }: WorkspaceHeaderProps) {
   const router = useRouter();
   const { session, logoutMutation } = useAuth();

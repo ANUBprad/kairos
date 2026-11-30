@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { ArrowUp, Globe, Zap, ChevronDown } from "lucide-react";
+import { ArrowUp, Globe, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CircularLoader } from "@/components/ui/circular-loader";
@@ -12,18 +12,11 @@ import {
   useUpgradeModal,
 } from "@/features/billing";
 import { enhanceChatPrompt } from "../lib/api";
+import { ApiError } from "@/shared/lib/api";
 import { toast } from "@/components/ui/toast";
-import {
-  CHAT_MODELS,
-  CHAT_MODEL_LABELS,
-  useChatPreferences,
-  type ChatModelId,
-} from "../stores/chat-preferences";
 
 interface ChatInputProps {
   workspaceId: string;
-  defaultModel?: string;
-  onModelChange?: (model: string) => void;
   onSendMessage: (message: string) => void;
   onStopStreaming?: () => void;
   isStreaming: boolean;
@@ -34,8 +27,6 @@ interface ChatInputProps {
 
 export function ChatInput({
   workspaceId,
-  defaultModel,
-  onModelChange,
   onSendMessage,
   onStopStreaming,
   isStreaming,
@@ -44,11 +35,10 @@ export function ChatInput({
   onToggleWebSearch,
 }: ChatInputProps) {
   const [input, setInput] = useState("");
-  const [promptBeforeEnhance, setPromptBeforeEnhance] = useState<string | null>(
-    null,
-  );
   const [isEnhancing, setIsEnhancing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef("");
+  const enhanceRequestRef = useRef(0);
   const {
     credits,
     windowCredits,
@@ -57,25 +47,26 @@ export function ChatInput({
     bypassCredits,
   } = useUsage();
   const { openUpgradeModal } = useUpgradeModal();
-  const currentModel = useChatPreferences(
-    (state) => state.getPrefs(workspaceId, defaultModel).model,
-  );
-  const setStoredModel = useChatPreferences((state) => state.setModel);
 
   const isOutOfCredits =
     !bypassCredits && credits < CREDIT_COSTS.CHAT_MESSAGE;
 
-  // Auto-grow textarea
+  const updateInput = (value: string) => {
+    inputRef.current = value;
+    setInput(value);
+  };
+
+  // Auto-grow without a hard cap so longer queries remain fully visible.
   useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
-    }
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.max(56, textarea.scrollHeight)}px`;
   }, [input]);
 
   const handleSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!input.trim() || isStreaming) return;
+    e?.preventDefault();
+    if (!input.trim() || isStreaming || isOutOfCredits || isEnhancing) return;
 
     if (isOutOfCredits) {
       const resetHint = nextCreditResetAt
@@ -91,56 +82,53 @@ export function ChatInput({
     }
 
     onSendMessage(input);
-    setInput("");
-    setPromptBeforeEnhance(null);
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-    }
+    updateInput("");
   };
 
-  const handleEnhanceOrRevert = async () => {
-    if (isEnhancing || isStreaming) return;
-
-    if (promptBeforeEnhance !== null) {
-      setInput(promptBeforeEnhance);
-      setPromptBeforeEnhance(null);
-      return;
-    }
-
+  const handleEnhance = async () => {
     const current = input.trim();
-    if (!current) return;
+    if (!current || isEnhancing || isStreaming || isOutOfCredits) return;
 
+    const requestId = ++enhanceRequestRef.current;
     setIsEnhancing(true);
+
     try {
       const { enhanced } = await enhanceChatPrompt(
         workspaceId,
         current,
         selectedSourcesCount,
       );
-      setPromptBeforeEnhance(current);
-      setInput(enhanced);
+
+      // Never replace text the user changed while the request was in flight.
+      if (
+        requestId !== enhanceRequestRef.current ||
+        inputRef.current.trim() !== current
+      ) {
+        return;
+      }
+      updateInput(enhanced);
     } catch (err) {
+      if (requestId !== enhanceRequestRef.current) return;
+      const rateLimited = err instanceof ApiError && err.status === 429;
       toast.add({
-        title: "Could not enhance prompt",
-        description:
-          err instanceof Error ? err.message : "Please try again.",
+        title: rateLimited ? "Enhancement is rate limited" : "Could not enhance query",
+        description: rateLimited
+          ? "Please wait a moment and try again. Your query is unchanged."
+          : err instanceof Error && err.message
+            ? err.message
+            : "Enhancement is unavailable right now. Your query is unchanged.",
         type: "error",
       });
     } finally {
-      setIsEnhancing(false);
+      if (requestId === enhanceRequestRef.current) {
+        setIsEnhancing(false);
+      }
     }
   };
 
-  const handleModelChange = (model: string) => {
-    if (!(CHAT_MODELS as readonly string[]).includes(model)) return;
-    const nextModel = model as ChatModelId;
-    setStoredModel(workspaceId, nextModel);
-    onModelChange?.(nextModel);
-  };
-
-  const showEnhanceControl =
+  const canEnhance =
     input.trim().length > 0 && !isStreaming && !isOutOfCredits;
-  const isEnhanced = promptBeforeEnhance !== null;
+  const showEnhanceAction = canEnhance && !isEnhancing;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -150,16 +138,15 @@ export function ChatInput({
   };
 
   return (
-    <div className="border-t border-border bg-panel px-3 py-2.5 sm:px-4">
-      {/* Insufficient credits */}
+    <div className="border-t border-border bg-panel px-3 pb-3 pt-3 sm:px-4 sm:pb-4 sm:pt-4">
       {isOutOfCredits && (
         <div
           role="status"
-          className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/5 px-2.5 py-1.5 text-[11px] text-foreground"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/25 bg-warning/5 px-3 py-2 text-[11px] leading-relaxed text-foreground"
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-2">
             <Zap className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
-            <span className="truncate">
+            <span className="min-w-0">
               No credits left ({windowCredits} free-window, {paidCredits} paid).
               Chats cost {CREDIT_COSTS.CHAT_MESSAGE} credit
               {nextCreditResetAt
@@ -193,100 +180,71 @@ export function ChatInput({
 
       <form
         onSubmit={handleSubmit}
-        className="rounded-xl border border-border bg-surface transition-colors focus-within:border-ring/70 focus-within:ring-1 focus-within:ring-ring/20 motion-reduce:transition-none"
+        className="rounded-2xl border border-border bg-surface p-1 shadow-[var(--shadow-panel)] transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 motion-reduce:transition-none"
       >
         <textarea
           ref={textareaRef}
           value={input}
-          onChange={(e) => {
-            setInput(e.target.value);
-            if (promptBeforeEnhance !== null) {
-              setPromptBeforeEnhance(null);
-            }
-          }}
+          onChange={(e) => updateInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={
             isOutOfCredits
               ? "Top up your credits to send messages..."
               : selectedSourcesCount > 0
-                ? "Ask a question about your selected sources..."
+                ? `Ask a question about your ${selectedSourcesCount} selected source${selectedSourcesCount === 1 ? "" : "s"}...`
                 : "Ask anything, or add sources to ground your chat..."
           }
           rows={1}
           disabled={isStreaming || isOutOfCredits}
           aria-label="Chat message"
-          className="block w-full resize-none bg-transparent px-3 pb-1 pt-2.5 font-sans text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className="block min-h-14 w-full resize-none bg-transparent px-3.5 pb-2 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:pt-4"
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <label className="relative inline-flex min-w-0 items-center rounded-md border border-border bg-muted pl-2 pr-1 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/20">
-              <span className="sr-only">Chat model</span>
-              <select
-                aria-label="Chat model"
-                value={currentModel}
-                onChange={(e) => handleModelChange(e.target.value)}
-                className="max-w-32 appearance-none bg-transparent py-1 pr-4 text-[11px] font-medium text-foreground focus:outline-none"
-              >
-                {CHAT_MODELS.map((id) => (
-                  <option key={id} value={id}>
-                    {CHAT_MODEL_LABELS[id]}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-1 size-3 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </label>
-
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2.5 pb-2 pt-1 sm:px-3.5">
+          <div className="flex min-w-0 items-center">
             <button
               type="button"
               onClick={onToggleWebSearch}
               title="Toggle Tavily live web search"
               aria-pressed={webSearchEnabled}
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors motion-reduce:transition-none",
+                "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-colors motion-reduce:transition-none",
                 webSearchEnabled
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-surface text-muted-foreground hover:bg-brand-quiet hover:text-foreground",
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-brand-quiet hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
               )}
             >
-              <Globe className="size-3" aria-hidden="true" />
+              <Globe className="size-3.5" aria-hidden="true" />
               <span>Web search</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {isEnhancing && (
-              <div
-                role="status"
-                aria-label="Enhancing prompt"
-                aria-busy="true"
-                className="flex size-7 items-center justify-center rounded-md border border-border bg-muted text-brand"
-              >
-                <CircularLoader size={13} className="motion-reduce:animate-none" />
-              </div>
-            )}
-
-            {showEnhanceControl && !isEnhancing && (
+          <div className="ml-auto flex items-center gap-3">
+            {showEnhanceAction && (
               <button
                 type="button"
-                onClick={() => void handleEnhanceOrRevert()}
-                title={
-                  isEnhanced
-                    ? "Restore your original prompt"
-                    : "Improve clarity with Gemini"
-                }
-                className={cn(
-                  "rounded-md px-2 py-1 text-[11px] font-medium transition-colors motion-reduce:transition-none",
-                  isEnhanced
-                    ? "bg-brand-soft text-brand hover:bg-brand-soft/80"
-                    : "text-muted-foreground hover:text-brand",
-                )}
+                onClick={() => void handleEnhance()}
+                disabled={isEnhancing}
+                title="Improve clarity while preserving your meaning"
+                className="rounded-sm text-[12px] font-normal italic text-muted-foreground underline-offset-4 transition-colors hover:text-brand hover:underline focus-visible:outline-none focus-visible:text-brand focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none"
               >
-                {isEnhanced ? "Revert" : "Enhance prompt"}
+                Enhance with AI
               </button>
+            )}
+
+            {canEnhance && isEnhancing && (
+              <span
+                role="status"
+                aria-live="polite"
+                aria-label="Enhancing query"
+                className="inline-flex items-center gap-1.5 text-[11px] italic text-muted-foreground"
+              >
+                <CircularLoader
+                  size={12}
+                  className="motion-reduce:animate-none"
+                />
+                Enhancing
+              </span>
             )}
 
             {isStreaming ? (
@@ -295,7 +253,7 @@ export function ChatInput({
                 onClick={onStopStreaming}
                 title="Stop generating"
                 aria-label="Stop generating"
-                className="flex size-8 items-center justify-center rounded-lg bg-foreground text-background transition-colors hover:opacity-90 motion-reduce:transition-none"
+                className="flex size-9 items-center justify-center rounded-xl bg-foreground text-background transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none"
               >
                 <span
                   className="size-2.5 rounded-sm bg-background"
@@ -305,14 +263,14 @@ export function ChatInput({
             ) : (
               <button
                 type="submit"
-                disabled={!input.trim() || isOutOfCredits}
+                disabled={!input.trim() || isOutOfCredits || isEnhancing}
                 title={
                   isOutOfCredits
                     ? "Top up credits to send messages"
                     : `Send message (${CREDIT_COSTS.CHAT_MESSAGE} credit)`
                 }
                 aria-label="Send message"
-                className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+                className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
               >
                 <ArrowUp className="size-4 stroke-[2.5]" aria-hidden="true" />
               </button>

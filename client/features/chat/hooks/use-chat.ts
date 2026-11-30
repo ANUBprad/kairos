@@ -8,11 +8,7 @@ import { useChatPreferences } from "../stores/chat-preferences";
 import { useUpgradeModal } from "@/features/billing";
 
 
-export function useChat(
-  workspaceId: string,
-  activeConversationId?: string,
-  defaultModel?: string,
-) {
+export function useChat(workspaceId: string, activeConversationId?: string) {
   const queryClient = useQueryClient();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -27,7 +23,7 @@ export function useChat(
   }, [currentConversationId]);
 
   const { getPrefs, setWebSearch } = useChatPreferences();
-  const prefs = getPrefs(workspaceId, defaultModel);
+  const prefs = getPrefs(workspaceId);
   const webSearchEnabled = prefs.webSearch;
 
   const setWebSearchEnabled = useCallback(
@@ -63,6 +59,7 @@ export function useChat(
     enabled: !!workspaceId && !!currentConversationId,
   });
 
+  /* eslint-disable react-hooks/set-state-in-effect -- existing transcript hydration when the active conversation changes */
   useEffect(() => {
     if (messagesQuery.data && currentConversationId) {
       setMessages(
@@ -73,6 +70,7 @@ export function useChat(
       );
     }
   }, [messagesQuery.data, currentConversationId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const deleteConversationMutation = useMutation({
     mutationFn: async (convId: string) => {
@@ -161,8 +159,6 @@ export function useChat(
           parts: [{ type: "text" as const, text: m.content }],
         }));
 
-        const currentPrefs = getPrefs(workspaceId, defaultModel);
-
         const response = await fetch(
           `${API_BASE_URL}/api/workspaces/${workspaceId}/chat`,
           {
@@ -175,8 +171,7 @@ export function useChat(
             body: JSON.stringify({
               conversationId: activeConvId,
               messages: payloadMessages,
-              model: currentPrefs.model,
-              webSearch: currentPrefs.webSearch,
+              webSearch: prefs.webSearch,
             }),
           }
         );
@@ -207,10 +202,7 @@ export function useChat(
         let accumulated = "";
         let buffer = "";
 
-        let pendingCitations: ChatCitation[] | undefined;
-
         const applyStreamCitations = (citations: ChatCitation[]) => {
-          pendingCitations = citations;
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === assistantMessageId
@@ -397,8 +389,7 @@ export function useChat(
       messages,
       isStreaming,
       workspaceId,
-      defaultModel,
-      getPrefs,
+      prefs.webSearch,
       queryClient,
     ]
   );

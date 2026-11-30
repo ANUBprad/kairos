@@ -1,9 +1,9 @@
 "use client";
 
-import React, { use, useState, useEffect, useRef } from "react";
+import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Trash2, Save, Settings, ChevronDown, Check } from "lucide-react";
+import { ArrowLeft, Trash2, Save, Settings } from "lucide-react";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import {
   DEFAULT_NOTEBOOK_ICON,
@@ -11,25 +11,6 @@ import {
   useWorkspace,
   useWorkspaces,
 } from "@/features/workspaces";
-import {
-  CHAT_MODELS,
-  CHAT_MODEL_LABELS,
-  DEFAULT_CHAT_MODEL,
-  resolveChatModel,
-  type ChatModelId,
-} from "@/features/chat/stores/chat-preferences";
-import { cn } from "@/lib/utils";
-
-const MODEL_DESCRIPTIONS: Record<ChatModelId, string> = {
-  "gemini-3.6-flash": "Fast, grounded answers for everyday research",
-  "gemini-3.5-flash-lite": "Lower-cost option for quick questions",
-};
-
-const MODEL_OPTIONS = CHAT_MODELS.map((id) => ({
-  id,
-  title: CHAT_MODEL_LABELS[id],
-  desc: MODEL_DESCRIPTIONS[id],
-}));
 
 
 interface WorkspaceSettingsPageProps {
@@ -48,35 +29,22 @@ export default function WorkspaceSettingsPage({
 
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState<string>(DEFAULT_NOTEBOOK_ICON);
-  const [defaultModel, setDefaultModel] = useState<ChatModelId>(DEFAULT_CHAT_MODEL);
   const [isSaved, setIsSaved] = useState(false);
-  const [isModelOpen, setIsModelOpen] = useState(false);
-  const modelRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (modelRef.current && !modelRef.current.contains(e.target as Node)) {
-        setIsModelOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
+  /* eslint-disable react-hooks/set-state-in-effect -- existing query-to-form hydration on load */
   useEffect(() => {
     if (workspace) {
       setTitle(workspace.title || "");
       setIcon(workspace.icon || DEFAULT_NOTEBOOK_ICON);
-      setDefaultModel(resolveChatModel(workspace.defaultModel));
     }
   }, [workspace]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     await updateWorkspace({
       title: title.trim(),
       icon,
-      defaultModel,
     });
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 2000);
@@ -126,8 +94,8 @@ export default function WorkspaceSettingsPage({
             </h1>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-            Manage the workspace name, icon, default grounding model, and
-            lifecycle settings.
+            Manage the workspace name, icon, and lifecycle settings. Chat models
+            are configured centrally for the active backend provider.
           </p>
         </div>
 
@@ -148,80 +116,6 @@ export default function WorkspaceSettingsPage({
               onChange={(e) => setTitle(e.target.value)}
               className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-ring/40"
             />
-          </div>
-
-          <div className="space-y-2" ref={modelRef}>
-            <span id="default-model-label" className="text-xs font-medium text-foreground">
-              Default AI model
-            </span>
-            <div className="relative">
-              <button
-                type="button"
-                aria-haspopup="listbox"
-                aria-expanded={isModelOpen}
-                aria-labelledby="default-model-label"
-                onClick={() => setIsModelOpen(!isModelOpen)}
-                className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background px-3.5 py-2.5 text-left text-xs text-foreground transition-colors hover:bg-muted/40 motion-reduce:transition-none"
-              >
-                <div>
-                  <span className="font-semibold block text-xs">
-                    {MODEL_OPTIONS.find((m) => m.id === defaultModel)?.title || defaultModel}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground block mt-0.5">
-                    {MODEL_OPTIONS.find((m) => m.id === defaultModel)?.desc}
-                  </span>
-                </div>
-                <ChevronDown
-                  className={cn(
-                    "w-4 h-4 text-muted-foreground transition-transform duration-200 shrink-0",
-                    isModelOpen && "rotate-180"
-                  )}
-                />
-              </button>
-
-              {isModelOpen && (
-                <div
-                  role="listbox"
-                  aria-labelledby="default-model-label"
-                  className="kairos-panel absolute left-0 top-full z-30 mt-1.5 w-full animate-fadeIn space-y-1 bg-surface p-1.5 motion-reduce:animate-none"
-                >
-                  {MODEL_OPTIONS.map((opt) => {
-                    const isSelected = opt.id === defaultModel;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          setDefaultModel(opt.id);
-                          setIsModelOpen(false);
-                        }}
-                        className={cn(
-                          "flex w-full cursor-pointer items-center justify-between rounded-lg p-2.5 text-left transition-colors motion-reduce:transition-none",
-                          isSelected
-                            ? "bg-primary font-semibold text-primary-foreground"
-                            : "text-foreground hover:bg-muted"
-                        )}
-                      >
-                        <div>
-                          <p className="text-xs font-medium">{opt.title}</p>
-                          <p
-                            className={cn(
-                              "text-[11px] mt-0.5",
-                              isSelected ? "text-primary-foreground/80" : "text-muted-foreground"
-                            )}
-                          >
-                            {opt.desc}
-                          </p>
-                        </div>
-                        {isSelected && <Check className="w-4 h-4 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
