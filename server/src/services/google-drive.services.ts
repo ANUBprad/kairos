@@ -7,7 +7,6 @@ import {
     updateConnectedAccountTokens,
     upsertConnectedAccountRecord,
 } from "../repository/integration.repository.js";
-import { extractText } from "unpdf";
 import { NotFoundError, ProviderError, ValidationError } from "../types/app-error.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { logger } from "../lib/logger.js";
@@ -18,6 +17,20 @@ import {
 } from "../lib/oauth-callback.js";
 import { importDriveFileSchema } from "../validators/integration.validator.js";
 import { providerFailureStatus } from "../lib/integration-status.js";
+import { extractPdfFromBuffer } from "../lib/sources/pdf.js";
+import { extractTextFromImageBuffer } from "../lib/sources/image-ocr.js";
+import {
+    classifyGoogleDriveMime,
+    describeUnsupportedDriveMime,
+    type DriveSourceType,
+    type GoogleDriveFileCapability,
+} from "../lib/sources/google-drive-types.js";
+import {
+    extractDocxText,
+    extractPptxSlides,
+    extractStructuredText,
+    extractXlsxSheets,
+} from "../lib/sources/office.js";
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
@@ -47,6 +60,12 @@ export interface GoogleDriveDeps {
     assertQuota?: typeof assertCanCreateSource;
     createSource?: typeof createAndProcessSource;
     now?: () => number;
+    extractPdf?: typeof extractPdfFromBuffer;
+    extractImage?: typeof extractTextFromImageBuffer;
+    parseDocx?: typeof extractDocxText;
+    parsePptx?: typeof extractPptxSlides;
+    parseXlsx?: typeof extractXlsxSheets;
+    parseStructuredText?: typeof extractStructuredText;
 }
 
 type ResolvedDeps = {
@@ -58,6 +77,12 @@ type ResolvedDeps = {
     assertQuota: typeof assertCanCreateSource;
     createSource: typeof createAndProcessSource;
     now: () => number;
+    extractPdf: typeof extractPdfFromBuffer;
+    extractImage: typeof extractTextFromImageBuffer;
+    parseDocx: typeof extractDocxText;
+    parsePptx: typeof extractPptxSlides;
+    parseXlsx: typeof extractXlsxSheets;
+    parseStructuredText: typeof extractStructuredText;
 };
 
 function resolveDeps(deps?: GoogleDriveDeps): ResolvedDeps {
@@ -71,6 +96,12 @@ function resolveDeps(deps?: GoogleDriveDeps): ResolvedDeps {
         assertQuota: deps?.assertQuota ?? assertCanCreateSource,
         createSource: deps?.createSource ?? createAndProcessSource,
         now: deps?.now ?? (() => Date.now()),
+        extractPdf: deps?.extractPdf ?? extractPdfFromBuffer,
+        extractImage: deps?.extractImage ?? extractTextFromImageBuffer,
+        parseDocx: deps?.parseDocx ?? extractDocxText,
+        parsePptx: deps?.parsePptx ?? extractPptxSlides,
+        parseXlsx: deps?.parseXlsx ?? extractXlsxSheets,
+        parseStructuredText: deps?.parseStructuredText ?? extractStructuredText,
     };
 }
 
@@ -485,8 +516,11 @@ export function normalizeGoogleDriveSearch(search?: string | null): string {
 }
 
 export function buildGoogleDriveFileQuery(search?: string | null): string {
-    const base =
-        "trashed = false and (mimeType = 'application/pdf' or mimeType = 'application/vnd.google-apps.document')";
+    // Folders are containers, not importable files. Every other visible file is
+    // returned so the picker can explain unsupported formats instead of hiding
+    // them. The format allowlist is centralised in google-drive-types.ts and
+    // enforced again at import time from Drive's authoritative metadata.
+    const base = "trashed = false and mimeType != 'application/vnd.google-apps.folder'";
     const escaped = normalizeGoogleDriveSearch(search);
     return escaped ? `${base} and name contains '${escaped}'` : base;
 }
@@ -503,8 +537,43 @@ function normalizePageToken(pageToken?: string | null): string | undefined {
     return token;
 }
 
+function readDriveCapabilities(file: Record<string, unknown>) {
+    const capabilities =
+        file.capabilities && typeof file.capabilities === "object" &&
+        !Array.isArray(file.capabilities)
+            ? (file.capabilities as Record<string, unknown>)
+            : {};
+    return {
+        canDownload: capabilities.canDownload === true,
+        canExport: capabilities.canExport === true,
+    };
+}
+
+function describeDriveUnavailability(
+    capability: GoogleDriveFileCapability | null,
+    mimeType: string,
+    canTransfer: boolean,
+    size: number | null,
+): string | null {
+    if (!capability) return describeUnsupportedDriveMime(mimeType);
+    if (!canTransfer) {
+        return capability.strategy === "export"
+            ? "Google Drive did not grant export permission for this file."
+            : "Google Drive did not grant download permission for this file.";
+    }
+    if (
+        capability.strategy === "download" &&
+        size !== null &&
+        size > GOOGLE_DRIVE_MAX_FILE_BYTES
+    ) {
+        return "This file exceeds the 25 MB Google Drive import limit.";
+    }
+    return null;
+}
+
 /**
- * Lists readable Google Docs and PDFs in the connected user's Google Drive.
+ * Lists all visible non-folder files in the connected user's Google Drive,
+ * including shared-drive files, with format and permission metadata.
  *
  * @returns Normalized file metadata and the opaque token for the next page, if any
  */
@@ -519,9 +588,14 @@ export async function listGoogleDriveFiles(
     url.searchParams.set("pageSize", String(GOOGLE_DRIVE_PAGE_SIZE));
     url.searchParams.set(
         "fields",
-        "nextPageToken,files(id, name, mimeType, size, iconLink, modifiedTime, thumbnailLink, webViewLink)",
+        "nextPageToken,files(id, name, mimeType, size, iconLink, modifiedTime, thumbnailLink, webViewLink, driveId, capabilities(canDownload,canExport))",
     );
     url.searchParams.set("orderBy", "modifiedTime desc");
+    // My Drive plus every shared drive the account can read. Without these
+    // parameters files inside shared drives never appear in files.list.
+    url.searchParams.set("supportsAllDrives", "true");
+    url.searchParams.set("includeItemsFromAllDrives", "true");
+    url.searchParams.set("corpora", "allDrives");
 
     const pageToken = normalizePageToken(options.pageToken);
     if (pageToken) {
@@ -543,17 +617,42 @@ export async function listGoogleDriveFiles(
         .map((file) => {
             const mimeType = typeof file.mimeType === "string" ? file.mimeType : "";
             const rawSize = Number(file.size);
+            const size = Number.isFinite(rawSize) && rawSize >= 0 ? rawSize : null;
+            const capability = classifyGoogleDriveMime(mimeType);
+            const permissions = readDriveCapabilities(file);
+            const canTransfer = capability
+                ? capability.strategy === "export"
+                    ? permissions.canExport
+                    : permissions.canDownload
+                : false;
             return {
                 id: file.id as string,
                 name: typeof file.name === "string" ? file.name : "Untitled file",
                 mimeType,
-                size: Number.isFinite(rawSize) && rawSize >= 0 ? rawSize : null,
+                size,
                 iconLink: typeof file.iconLink === "string" ? file.iconLink : null,
+                thumbnailLink:
+                    typeof file.thumbnailLink === "string" ? file.thumbnailLink : null,
                 modifiedTime:
                     typeof file.modifiedTime === "string" ? file.modifiedTime : null,
                 webViewLink:
                     typeof file.webViewLink === "string" ? file.webViewLink : null,
-                type: mimeType === "application/vnd.google-apps.document" ? "GOOGLE_DOC" : "PDF",
+                driveId: typeof file.driveId === "string" ? file.driveId : null,
+                // `type` is preserved for existing clients; new clients use
+                // `kind`/`label` so every format can be shown accurately.
+                type: capability?.sourceType ?? "UNSUPPORTED",
+                kind: capability?.kind ?? "unsupported",
+                label: capability?.label ?? "Unsupported",
+                sourceType: capability?.sourceType ?? null,
+                supported: capability !== null,
+                canImport: capability !== null && canTransfer,
+                reason: describeDriveUnavailability(
+                    capability,
+                    mimeType,
+                    canTransfer,
+                    size,
+                ),
+                capabilities: permissions,
             };
         });
 
@@ -576,7 +675,9 @@ function assertWithinImportLimit(byteLength: number, label: string): void {
 }
 
 /**
- * Downloads and imports a Google Doc or Google Drive PDF directly as a workspace Source.
+ * Exports or downloads a supported Drive file and imports it into the existing
+ * Kairos ingestion pipelines. Drive metadata, never the filename or client
+ * input, decides the format and transfer strategy.
  */
 export async function importGoogleDriveFile({
     workspaceId,
@@ -592,14 +693,15 @@ export async function importGoogleDriveFile({
     const resolved = resolveDeps(deps);
     const { fileId: validFileId } = importDriveFileSchema.parse({ fileId });
 
-    // Verify workspace access and quota before contacting the provider.
+    // Verify workspace access and quota before contacting the provider. No
+    // source is created (and no charge is issued) until extraction succeeds.
     await resolved.getWorkspace(workspaceId, userId);
     await resolved.assertQuota(userId);
 
     const encodedFileId = encodeURIComponent(validFileId);
     const metaResponse = await driveFetch(
         userId,
-        `${FILES_ENDPOINT}/${encodedFileId}?fields=id,name,mimeType,size,webViewLink`,
+        `${FILES_ENDPOINT}/${encodedFileId}?fields=id,name,mimeType,size,trashed,webViewLink,capabilities(canDownload,canExport)`,
         undefined,
         "metadata",
         resolved,
@@ -612,57 +714,139 @@ export async function importGoogleDriveFile({
         name?: string;
         mimeType?: string;
         size?: string | number;
+        trashed?: boolean;
         webViewLink?: string;
+        capabilities?: { canDownload?: boolean; canExport?: boolean };
     };
+    if (fileMeta.trashed === true) {
+        throw new ValidationError("This Google Drive file is in the trash.", {
+            provider: "GOOGLE_DRIVE",
+        });
+    }
+
+    const capability = classifyGoogleDriveMime(fileMeta.mimeType);
+    if (!capability) {
+        throw new ValidationError(describeUnsupportedDriveMime(fileMeta.mimeType), {
+            provider: "GOOGLE_DRIVE",
+            mimeType: typeof fileMeta.mimeType === "string" ? fileMeta.mimeType : null,
+        });
+    }
+
     const declaredSize = Number(fileMeta.size);
-    if (Number.isFinite(declaredSize) && declaredSize > GOOGLE_DRIVE_MAX_FILE_BYTES) {
+    if (
+        Number.isFinite(declaredSize) &&
+        declaredSize > GOOGLE_DRIVE_MAX_FILE_BYTES &&
+        capability.strategy === "download"
+    ) {
         assertWithinImportLimit(declaredSize, "This file");
+    }
+
+    const canTransfer =
+        capability.strategy === "export"
+            ? fileMeta.capabilities?.canExport === true
+            : fileMeta.capabilities?.canDownload === true;
+    if (!canTransfer) {
+        throw new ValidationError(
+            capability.strategy === "export"
+                ? "Google Drive did not grant export permission for this file."
+                : "Google Drive did not grant download permission for this file.",
+            {
+                provider: "GOOGLE_DRIVE",
+                mimeType: fileMeta.mimeType,
+                action: "reconnect",
+            },
+        );
     }
 
     const title =
         typeof fileMeta.name === "string" && fileMeta.name.trim()
             ? fileMeta.name.trim().slice(0, 200)
             : "Untitled Google Drive File";
-    const mimeType = fileMeta.mimeType;
-    let extractedText = "";
-    let sourceType: "GOOGLE_DOC" | "PDF" = "GOOGLE_DOC";
+    const mimeType = fileMeta.mimeType as string;
+    const transferUrl =
+        capability.strategy === "export"
+            ? `${FILES_ENDPOINT}/${encodedFileId}/export?mimeType=${encodeURIComponent(capability.exportMimeType ?? "")}`
+            : `${FILES_ENDPOINT}/${encodedFileId}?alt=media`;
 
-    if (mimeType === "application/vnd.google-apps.document") {
-        sourceType = "GOOGLE_DOC";
-        const exportResponse = await driveFetch(
-            userId,
-            `${FILES_ENDPOINT}/${encodedFileId}/export?mimeType=text/plain`,
-            undefined,
-            "export",
-            resolved,
-        );
-        if (!exportResponse.ok) {
-            throw await googleProviderError(exportResponse, "export");
+    const transferResponse = await driveFetch(
+        userId,
+        transferUrl,
+        undefined,
+        capability.strategy,
+        resolved,
+    );
+    if (!transferResponse.ok) {
+        throw await googleProviderError(transferResponse, capability.strategy);
+    }
+
+    const raw = await transferResponse.arrayBuffer();
+    assertWithinImportLimit(
+        raw.byteLength,
+        capability.strategy === "export" ? `Exported ${capability.label}` : `This ${capability.label}`,
+    );
+    const bytes = Buffer.from(raw);
+
+    let extractedText = "";
+    let pageTexts: string[] | undefined;
+    let pageCount: number | undefined;
+    let ocrModel: string | undefined;
+    let sheetNames: string[] | undefined;
+    let slideCount: number | undefined;
+    let rowCount: number | undefined;
+
+    switch (capability.kind) {
+        case "pdf":
+        case "google_slide": {
+            // Use the same PDF page extraction as uploads so page-level chunks
+            // and citations work for PDFs and exported slide decks alike.
+            const pdf = await resolved.extractPdf(bytes);
+            extractedText = pdf.text;
+            pageTexts = pdf.pages;
+            pageCount = pdf.pageCount;
+            ocrModel = pdf.ocrModel;
+            break;
         }
-        const exportBuffer = await exportResponse.arrayBuffer();
-        assertWithinImportLimit(exportBuffer.byteLength, "Exported Google Doc text");
-        extractedText = new TextDecoder().decode(exportBuffer);
-    } else if (mimeType === "application/pdf") {
-        sourceType = "PDF";
-        const downloadResponse = await driveFetch(
-            userId,
-            `${FILES_ENDPOINT}/${encodedFileId}?alt=media`,
-            undefined,
-            "download",
-            resolved,
-        );
-        if (!downloadResponse.ok) {
-            throw await googleProviderError(downloadResponse, "download");
+        case "google_doc": {
+            extractedText = resolved.parseStructuredText(bytes, "plain_text").text;
+            break;
         }
-        const buffer = await downloadResponse.arrayBuffer();
-        assertWithinImportLimit(buffer.byteLength, "This PDF");
-        const { text } = await extractText(new Uint8Array(buffer));
-        extractedText = Array.isArray(text) ? text.join("\n\n") : String(text || "");
-    } else {
-        throw new ValidationError(
-            "Unsupported file type. Only Google Docs and PDFs can be imported.",
-            { provider: "GOOGLE_DRIVE", mimeType: typeof mimeType === "string" ? mimeType : null },
-        );
+        case "google_sheet":
+        case "xlsx": {
+            const workbook = await resolved.parseXlsx(bytes);
+            extractedText = workbook.text;
+            sheetNames = workbook.sheetNames;
+            break;
+        }
+        case "docx": {
+            extractedText = (await resolved.parseDocx(bytes)).text;
+            break;
+        }
+        case "pptx": {
+            const presentation = await resolved.parsePptx(bytes);
+            extractedText = presentation.text;
+            slideCount = presentation.slideCount;
+            break;
+        }
+        case "plain_text":
+        case "markdown":
+        case "csv": {
+            const structured = resolved.parseStructuredText(bytes, capability.kind);
+            extractedText = structured.text;
+            rowCount = structured.rowCount;
+            break;
+        }
+        case "image": {
+            const ocr = await resolved.extractImage(bytes, mimeType);
+            extractedText = ocr.text;
+            ocrModel = ocr.model;
+            break;
+        }
+        default: {
+            throw new ValidationError(describeUnsupportedDriveMime(mimeType), {
+                provider: "GOOGLE_DRIVE",
+                mimeType,
+            });
+        }
     }
 
     const content = extractedText.trim();
@@ -671,6 +855,7 @@ export async function importGoogleDriveFile({
     }
     assertWithinImportLimit(Buffer.byteLength(content, "utf8"), "Extracted text");
 
+    const sourceType: DriveSourceType = capability.sourceType;
     return resolved.createSource(
         {
             workspaceId,
@@ -685,7 +870,17 @@ export async function importGoogleDriveFile({
             metadata: {
                 driveFileId: validFileId,
                 mimeType,
+                // Preserve the precise Drive format even when it maps to an
+                // existing SourceType such as TEXT or PDF.
+                driveMimeType: mimeType,
+                driveFileKind: capability.kind,
+                formatLabel: capability.label,
                 importedAt: new Date(resolved.now()).toISOString(),
+                ...(pageTexts ? { pageTexts, pageCount } : {}),
+                ...(ocrModel ? { ocrModel } : {}),
+                ...(sheetNames ? { sheetNames } : {}),
+                ...(slideCount !== undefined ? { slideCount } : {}),
+                ...(rowCount !== undefined ? { rowCount } : {}),
             } as Prisma.InputJsonValue,
         },
         userId,

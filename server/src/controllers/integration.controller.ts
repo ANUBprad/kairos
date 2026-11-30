@@ -263,7 +263,7 @@ export async function googleDriveCallback(req: Request, res: Response) {
 }
 
 /**
- * Handles HTTP GET request to list Google Docs and PDFs from the connected Google Drive.
+ * Handles HTTP GET request to list supported files from the connected Google Drive.
  *
  * @param req - Express request with optional search term in query
  * @param res - Express response returning matching Google Drive files

@@ -111,7 +111,12 @@ interface DriveFile {
   name: string;
   mimeType: string;
   size: number | null;
-  type: "GOOGLE_DOC" | "PDF";
+  type: "GOOGLE_DOC" | "PDF" | "TEXT" | "MARKDOWN" | "IMAGE" | "UNSUPPORTED";
+  kind: string;
+  label: string;
+  supported: boolean;
+  canImport: boolean;
+  reason: string | null;
   modifiedTime: string | null;
 }
 
@@ -586,7 +591,7 @@ export function AddSourceDialog({
       return setError("Please enter both a title and text content.");
     }
     if (activeTab === "google-drive" && !selectedDriveFileId) {
-      return setError("Please select a Google Doc or PDF from the list.");
+      return setError("Please select a supported file from the list.");
     }
     if (activeTab === "notion" && !selectedNotionPageId) {
       return setError("Please select a Notion page from the list.");
@@ -900,7 +905,7 @@ export function AddSourceDialog({
                       {driveConnectionIssue ??
                         (integrations?.googleDrive?.needsReconnect
                           ? "Your saved Google Drive authorization is no longer usable. Reconnect to browse files again."
-                          : "Import Google Docs and PDFs directly into your Kairos sources with one click.")}
+                          : "Import documents, spreadsheets, slides, PDFs, text files and images directly into your Kairos sources.")}
                     </p>
                   </div>
                   <button
@@ -950,7 +955,7 @@ export function AddSourceDialog({
                     <input
                       type="text"
                       aria-label="Search Google Drive files"
-                      placeholder="Search Google Drive docs & PDFs..."
+                      placeholder="Search all Google Drive files..."
                       value={driveSearch}
                       onChange={(e) => {
                         setDriveSearch(e.target.value);
@@ -1010,24 +1015,36 @@ export function AddSourceDialog({
                                 type="button"
                                 role="option"
                                 aria-selected={isSelected}
+                                disabled={!file.canImport}
+                                title={file.reason ?? undefined}
                                 onClick={() => setSelectedDriveFileId(file.id)}
                                 className={cn(
-                                  "flex w-full cursor-pointer items-center justify-between gap-3 border-b border-border p-2.5 text-left text-xs transition-colors last:border-b-0 motion-reduce:transition-none",
+                                  "flex w-full items-center justify-between gap-3 border-b border-border p-2.5 text-left text-xs transition-colors last:border-b-0 motion-reduce:transition-none",
+                                  !file.canImport
+                                    ? "cursor-not-allowed text-muted-foreground opacity-60"
+                                    : "cursor-pointer hover:bg-brand-quiet text-foreground",
                                   isSelected
                                     ? "bg-brand-soft font-semibold text-brand"
-                                    : "hover:bg-brand-quiet text-foreground",
+                                    : "",
                                 )}
                               >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <FileText
-                                    className="size-4 shrink-0 text-muted-foreground"
-                                    aria-hidden="true"
-                                  />
-                                  <span className="truncate">{file.name}</span>
+                                <span className="flex min-w-0 flex-col gap-0.5">
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <FileText
+                                      className="size-4 shrink-0 text-muted-foreground"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate">{file.name}</span>
+                                  </span>
+                                  {file.reason && (
+                                    <span className="truncate pl-6 text-[10px] text-muted-foreground">
+                                      {file.reason}
+                                    </span>
+                                  )}
                                 </span>
                                 <span className="flex shrink-0 items-center gap-2">
                                   <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                                    {file.type === "GOOGLE_DOC" ? "Doc" : "PDF"}
+                                    {file.label}
                                   </span>
                                   {isSelected && (
                                     <Check className="size-3.5 text-brand" aria-hidden="true" />
@@ -1054,8 +1071,8 @@ export function AddSourceDialog({
                       ) : (
                         <div className="p-6 text-center text-xs text-muted-foreground">
                           {debouncedDriveSearch
-                            ? `No Google Docs or PDFs match “${debouncedDriveSearch}”.`
-                            : "No Google Docs or PDFs were found in your Drive."}
+                            ? `No Drive files match “${debouncedDriveSearch}”.`
+                            : "No files were found in your Drive."}
                         </div>
                       )}
                     </div>
