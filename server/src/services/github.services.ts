@@ -11,7 +11,7 @@ import {
     parseGithubRepoUrl,
     GithubApiError,
 } from "../lib/sources/github.js";
-import { ProviderError, ValidationError } from "../types/app-error.js";
+import { AppError, ProviderError, ValidationError } from "../types/app-error.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { logger } from "../lib/logger.js";
 import { providerFetch } from "../lib/provider-http.js";
@@ -69,6 +69,41 @@ function resolveDeps(deps?: GithubServiceDeps): ResolvedGithubDeps {
         createSource: deps?.createSource ?? createAndProcessSource,
         fetchRepoContent: deps?.fetchRepoContent ?? fetchGithubRepoContent,
     };
+}
+
+function githubUnavailableError(operation: "list" | "import" | "connect"): ProviderError {
+    return new ProviderError(
+        "GITHUB",
+        503,
+        `GitHub ${operation} is temporarily unavailable. Please try again.`,
+        { action: "retry" },
+    );
+}
+
+function logGithubDatabaseError(
+    operation: "list" | "import" | "connect",
+    error: unknown,
+): void {
+    // Database error text can contain connection and schema details. Record
+    // only the error class; clients receive a fixed, actionable status.
+    logger.error("GitHub database operation failed", {
+        operation,
+        error: error instanceof Error ? error.name : "UnknownError",
+    });
+}
+
+async function findGithubAccount(
+    userId: string,
+    resolved: ResolvedGithubDeps,
+    operation: "list" | "import",
+) {
+    try {
+        return await resolved.findAccount(userId, "GITHUB");
+    } catch (error) {
+        if (error instanceof AppError) throw error;
+        logGithubDatabaseError(operation, error);
+        throw githubUnavailableError(operation);
+    }
 }
 
 export interface GithubIntegrationConfig {
@@ -289,7 +324,13 @@ async function clearRevokedGithubAccount(
 ): Promise<void> {
     if (providerFailureStatus(error) !== 401) return;
     logger.warn("Discarding revoked GitHub connection", { provider: "GITHUB" });
-    await resolved.deleteAccount(userId, "GITHUB");
+    try {
+        await resolved.deleteAccount(userId, "GITHUB");
+    } catch (cleanupError) {
+        // A failed cleanup must never replace the provider's 401 with an
+        // unrelated database error (which would surface to clients as a 500).
+        logGithubDatabaseError("list", cleanupError);
+    }
 }
 
 function safeMetadataString(value: unknown, fallback: string, max: number): string {
@@ -393,16 +434,9 @@ export async function handleGithubCallback({
             metadata: { login, name, avatarUrl },
         });
     } catch (error) {
-        logger.error("Failed to save GitHub connected account", {
-            error: error instanceof Error ? error.name : "UnknownError",
-        });
-
-        if (error instanceof Error && /IntegrationProvider|GITHUB/.test(error.message)) {
-            throw new ValidationError(
-                "GitHub integration is not enabled in the database yet. Run: ALTER TYPE \"IntegrationProvider\" ADD VALUE IF NOT EXISTS 'GITHUB';",
-            );
-        }
-        throw error;
+        logGithubDatabaseError("connect", error);
+        if (error instanceof AppError) throw error;
+        throw githubUnavailableError("connect");
     }
 }
 
@@ -572,7 +606,7 @@ export async function listUserGithubRepos(
     totalCount?: number;
 }> {
     const resolved = resolveDeps(options.deps);
-    const account = await resolved.findAccount(userId, "GITHUB");
+    const account = await findGithubAccount(userId, resolved, "list");
     if (!account || !account.accessToken) {
         throw new ProviderError(
             "GITHUB",
@@ -669,7 +703,7 @@ export async function importGithubRepo({
         );
     }
 
-    const account = await resolved.findAccount(userId, "GITHUB");
+    const account = await findGithubAccount(userId, resolved, "import");
     const token = account?.accessToken;
 
     let result;
@@ -680,12 +714,18 @@ export async function importGithubRepo({
             deps: { fetch: resolved.fetch },
         });
     } catch (err) {
-        if (err instanceof GithubApiError && err.requiresAuth && !token) {
-            throw new ValidationError(
-                `${err.message} Click "Connect GitHub" to authenticate.`,
-            );
+        if (err instanceof GithubApiError) {
+            if (err.requiresAuth && !token) {
+                throw new ValidationError(
+                    `${err.message} Click "Connect GitHub" to authenticate.`,
+                );
+            }
+            // Preserve the upstream status so clients can distinguish a
+            // reconnectable authorization failure from a retryable limit.
+            const action = [401, 403, 404].includes(err.status) ? "reconnect" : "retry";
+            throw new ProviderError("GITHUB", err.status, err.message, { action });
         }
-        throw err instanceof GithubApiError ? new ValidationError(err.message) : err;
+        throw err;
     }
 
     const sourceTitle = (title?.trim() || result.repoInfo.fullName).slice(0, 200);

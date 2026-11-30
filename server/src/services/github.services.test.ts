@@ -394,6 +394,92 @@ describe("GitHub integration", () => {
         assert.deepEqual(deleted, [["user-1", "GITHUB"]]);
     });
 
+    it("maps database lookup failures to a retryable 503 without leaking schema details", async () => {
+        const dbDetail = 'relation "connected_account" does not exist on host db.internal';
+        const deps = {
+            findAccount: async () => {
+                throw new Error(dbDetail);
+            },
+            fetch: (async () => {
+                throw new Error("provider must not be called");
+            }) as typeof providerFetch,
+        } as unknown as GithubServiceDeps;
+
+        await assert.rejects(
+            () => listUserGithubRepos("user-1", { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 503);
+                assert.equal(
+                    (error.details as Record<string, unknown>).action,
+                    "retry",
+                );
+                assert.equal(
+                    `${error.message} ${JSON.stringify(error.details)}`.includes(
+                        "connected_account",
+                    ),
+                    false,
+                );
+                return true;
+            },
+        );
+    });
+
+    it("keeps the provider 401 when revoked-token cleanup also fails", async () => {
+        let cleanupAttempts = 0;
+        const deps = {
+            findAccount: async () => fakeAccount(),
+            deleteAccount: async () => {
+                cleanupAttempts += 1;
+                throw new Error("database unavailable with connection detail");
+            },
+            fetch: (async () =>
+                new Response(JSON.stringify({ message: "Bad credentials" }), {
+                    status: 401,
+                    headers: { "Content-Type": "application/json" },
+                })) as typeof providerFetch,
+        } as unknown as GithubServiceDeps;
+
+        await assert.rejects(
+            () => listUserGithubRepos("user-1", { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 401);
+                assert.equal(
+                    (error.details as Record<string, unknown>).action,
+                    "reconnect",
+                );
+                return true;
+            },
+        );
+        assert.equal(cleanupAttempts, 1);
+    });
+
+    it("maps a malformed provider body to a retryable 502", async () => {
+        const deps = {
+            findAccount: async () => fakeAccount(),
+            fetch: (async () =>
+                new Response("not-json", {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                })) as typeof providerFetch,
+        } as unknown as GithubServiceDeps;
+
+        await assert.rejects(
+            () => listUserGithubRepos("user-1", { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 502);
+                assert.match(error.message, /invalid response/i);
+                assert.equal(
+                    (error.details as Record<string, unknown>).action,
+                    "retry",
+                );
+                return true;
+            },
+        );
+    });
+
     it("reports a missing GitHub connection as a reconnectable conflict", async () => {
         const deps = {
             findAccount: async () => null,
@@ -410,6 +496,32 @@ describe("GitHub integration", () => {
                 assert.equal(
                     (error.details as Record<string, unknown>).action,
                     "reconnect",
+                );
+                return true;
+            },
+        );
+    });
+
+    it("maps a failed connected-account save to a safe 503", async () => {
+        const dbDetail = 'invalid input value for enum "IntegrationProvider": "GITHUB"';
+        const deps = {
+            fetch: (async () =>
+                jsonResponse({ access_token: "github-access-token" })) as typeof providerFetch,
+            upsertAccount: async () => {
+                throw new Error(dbDetail);
+            },
+        } as unknown as GithubServiceDeps;
+
+        await assert.rejects(
+            () => handleGithubCallback({ code: "valid-code", userId: "user-1", deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 503);
+                assert.equal(
+                    `${error.message} ${JSON.stringify(error.details)}`.includes(
+                        "IntegrationProvider",
+                    ),
+                    false,
                 );
                 return true;
             },

@@ -118,7 +118,10 @@ services:
     rootDir: server
     plan: free
     buildCommand: npm install --include=dev && npm run build
-    startCommand: npm start
+    # Apply committed migrations before the API accepts traffic. Without this,
+    # IntegrationProvider.GITHUB and connected_account can be absent in a new
+    # database and repository lookups surface as 500s.
+    startCommand: npx prisma migrate deploy && npm start
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV

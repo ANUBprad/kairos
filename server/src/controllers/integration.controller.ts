@@ -532,21 +532,32 @@ export async function importGithub(req: Request, res: Response) {
     res.status(201).json(source);
 }
 
+type ListGithubReposService = typeof listUserGithubRepos;
+
 /**
- * Handles HTTP GET request to list repositories for the connected GitHub account.
+ * Builds the authenticated repository-listing handler. Injecting the service
+ * keeps the real Express request/response/error path testable without provider
+ * credentials or a production database.
  */
-export async function listGithubRepos(req: Request, res: Response) {
-    const parsed = listGithubReposQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-        throw new ValidationError(
-            "Invalid GitHub repository query",
-            getZodFieldErrors(parsed.error),
-        );
-    }
-    const data = await listUserGithubRepos(req.session.user.id, {
-        search: parsed.data.search,
-        page: parsed.data.page,
-        perPage: parsed.data.perPage,
-    });
-    res.json(data);
+export function createListGithubReposHandler(
+    listRepos: ListGithubReposService = listUserGithubRepos,
+) {
+    return async function listGithubRepos(req: Request, res: Response) {
+        const parsed = listGithubReposQuerySchema.safeParse(req.query);
+        if (!parsed.success) {
+            throw new ValidationError(
+                "Invalid GitHub repository query",
+                getZodFieldErrors(parsed.error),
+            );
+        }
+        const data = await listRepos(req.session.user.id, {
+            search: parsed.data.search,
+            page: parsed.data.page,
+            perPage: parsed.data.perPage,
+        });
+        res.json(data);
+    };
 }
+
+/** Handles HTTP GET request to list repositories for the connected GitHub account. */
+export const listGithubRepos = createListGithubReposHandler();

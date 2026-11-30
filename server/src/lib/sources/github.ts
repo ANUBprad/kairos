@@ -400,7 +400,12 @@ export async function fetchGithubRepoContent(
             totalBytes += contentBytes;
             files.push({ path: item.path, content });
         } catch (err) {
-            logger.warn("Failed to fetch GitHub file", { path: item.path, err });
+            // Fetch errors may embed request headers; log only the class and
+            // the repository-relative path, never the token or raw error.
+            logger.warn("Failed to fetch GitHub file", {
+                path: item.path,
+                error: err instanceof Error ? err.name : "UnknownError",
+            });
         }
     }
 
