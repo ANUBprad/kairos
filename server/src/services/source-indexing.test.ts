@@ -47,6 +47,9 @@ describe("long-source indexing", () => {
         const ready = { metadata: null as Record<string, unknown> | null };
 
         const deps: SourceIndexingDeps = {
+            markProcessingStage: async (_sourceId, stage) => {
+                events.push(`stage:${stage}`);
+            },
             deleteSourceVectors: async () => {
                 events.push("delete");
             },
@@ -83,7 +86,8 @@ describe("long-source indexing", () => {
         assert.equal(indexedIds.length, 125);
         assert.equal(new Set(indexedIds).size, 125);
         assert.ok(embedSizes.every((size) => size <= 50));
-        assert.deepEqual(events.slice(0, 6), [
+        assert.deepEqual(events.slice(0, 7), [
+            "stage:indexing",
             "delete",
             "embed:50",
             "upsert:50",
@@ -93,6 +97,7 @@ describe("long-source indexing", () => {
         ]);
         assert.equal(events.at(-1), "ready");
         assert.equal(ready.metadata?.chunkCount, 125);
+        assert.equal(ready.metadata?.processingStage, "ready");
         assert.equal(typeof ready.metadata?.indexedAt, "string");
     });
 
@@ -101,6 +106,7 @@ describe("long-source indexing", () => {
         let upsertCalls = 0;
         let readyCalls = 0;
         const deps: SourceIndexingDeps = {
+            markProcessingStage: async () => {},
             deleteSourceVectors: async () => {},
             embedTexts: async (texts) => {
                 embedCalls += 1;
@@ -129,6 +135,7 @@ describe("long-source indexing", () => {
         let upsertCalls = 0;
         let readyCalls = 0;
         const deps: SourceIndexingDeps = {
+            markProcessingStage: async () => {},
             deleteSourceVectors: async () => {},
             embedTexts: async (texts) => vector(texts),
             upsertSourceVectors: async () => {
@@ -154,6 +161,7 @@ describe("long-source indexing", () => {
         let upsertCalls = 0;
         let readyCalls = 0;
         const deps: SourceIndexingDeps = {
+            markProcessingStage: async () => {},
             deleteSourceVectors: async () => {
                 deleteCalls += 1;
             },

@@ -25,9 +25,14 @@ import {
     findSourceById,
     markSourceReadyIfProcessing,
     sourceSelect,
+    updateSourceMetadataIfProcessing,
     updateSourceRecord,
     type SourceRecord,
 } from "../repository/source.repository.js";
+import {
+    withProcessingStage,
+    type SourceProcessingStage,
+} from "../lib/sources/processing-stage.js";
 import {
     assertDurableJobLeaseActive,
     DurableJobLeaseLostError,
@@ -63,6 +68,7 @@ export type SourceMetadata = {
     captionSource?: string;
     transcriptSegments?: TranscriptChunkSegment[];
     processingError?: string;
+    processingStage?: SourceProcessingStage;
     chunkCount?: number;
     pageCount?: number;
     indexedAt?: string;
@@ -184,14 +190,44 @@ export async function markSourceProcessing(
     lease?: DurableJobLeaseContext,
 ) {
     await assertLease(lease);
+    const current = await findSourceById(sourceId);
+    if (!current) {
+        throw new Error(`Source ${sourceId} not found`);
+    }
+    // Every claim starts from an honest queued stage. This also resets a stale
+    // stage left by a crashed worker when the durable job is recovered.
+    const metadata = withProcessingStage(current.metadata, "queued");
+    delete metadata.processingError;
     const changed = await prisma.source.updateMany({
         where: { id: sourceId, status: { in: ["PENDING", "FAILED"] } },
-        data: { status: "PROCESSING" },
+        data: {
+            status: "PROCESSING",
+            metadata: metadata as Prisma.InputJsonValue,
+        },
     });
     if (changed.count !== 1) {
         throw new Error(`Source ${sourceId} is not claimable for processing`);
     }
     return findSourceById(sourceId);
+}
+
+/**
+ * Records the stage the worker is actually executing. Updates are conditional
+ * on an active PROCESSING status and on the durable-job lease held by this
+ * worker, so a recovered or completed source cannot be moved backwards.
+ */
+export async function markSourceProcessingStage(
+    sourceId: string,
+    stage: SourceProcessingStage,
+    lease?: DurableJobLeaseContext,
+): Promise<SourceRecord | null> {
+    await assertLease(lease);
+    const source = await findSourceById(sourceId);
+    if (!source || source.status !== "PROCESSING") return null;
+    return updateSourceMetadataIfProcessing(
+        sourceId,
+        withProcessingStage(source.metadata, stage) as Prisma.InputJsonValue,
+    );
 }
 
 /**
@@ -231,9 +267,9 @@ export async function markSourceFailed(
             data: {
                 status: "FAILED" as const,
                 metadata: {
-                    ...metadata,
+                    ...withProcessingStage(metadata, "failed"),
                     processingError: message,
-                },
+                } as Prisma.InputJsonValue,
             },
         });
         if (changed.count !== 1 || !terminal) {
@@ -283,6 +319,7 @@ export async function extractSourceContent(
         throw new Error("Source not found");
     }
 
+    await markSourceProcessingStage(sourceId, "extracting", lease);
     const extracted = await extractSourceText(source);
     const metadata =
         source.metadata &&
@@ -342,6 +379,7 @@ export async function chunkSourceContent(
     lease?: DurableJobLeaseContext,
 ) {
     await assertLease(lease);
+    await markSourceProcessingStage(sourceId, "chunking", lease);
     await deleteChunksBySourceId(sourceId);
 
     const sourceMetadata: SourceMetadata =
@@ -459,6 +497,10 @@ export interface SourceIndexingDeps {
         sourceId: string,
         metadata: Prisma.InputJsonValue,
     ) => Promise<SourceRecord | null>;
+    markProcessingStage?: (
+        sourceId: string,
+        stage: SourceProcessingStage,
+    ) => Promise<unknown>;
 }
 
 export async function embedAndIndexSource(
@@ -477,8 +519,10 @@ export async function embedAndIndexSource(
     const upsertBatch = deps.upsertSourceVectors ?? upsertSourceVectors;
     const markReady =
         deps.markSourceReadyIfProcessing ?? markSourceReadyIfProcessing;
+    const markStage = deps.markProcessingStage ?? markSourceProcessingStage;
 
     await assertLease(lease);
+    await markStage(source.id, "indexing");
     await deleteVectors(source.workspaceId, source.id);
 
     // Bounded provider batch: only one batch of embeddings and Pinecone
@@ -567,11 +611,11 @@ export async function embedAndIndexSource(
             : {};
 
     const completed = await markReady(source.id, {
-        ...metadata,
+        ...withProcessingStage(metadata, "ready"),
         chunkCount: indexedChunks,
         indexedAt: new Date().toISOString(),
         processingError: undefined,
-    });
+    } as Prisma.InputJsonValue);
     if (!completed) {
         throw lease
             ? new DurableJobLeaseLostError(lease.jobKey)

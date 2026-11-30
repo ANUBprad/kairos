@@ -225,6 +225,25 @@ export async function markSourceReadyIfProcessing(
 }
 
 /**
+ * Writes a worker-reported stage only while this worker still owns an active
+ * pipeline. A stale worker cannot overwrite a newer READY/FAILED source.
+ */
+export async function updateSourceMetadataIfProcessing(
+    sourceId: string,
+    metadata: Prisma.InputJsonValue,
+): Promise<SourceRecord | null> {
+    const changed = await prisma.source.updateMany({
+        where: { id: sourceId, status: "PROCESSING" },
+        data: { metadata },
+    });
+    if (changed.count !== 1) return null;
+    return prisma.source.findUnique({
+        where: { id: sourceId },
+        select: sourceSelect,
+    });
+}
+
+/**
  * Conditional retry transition. Only a FAILED source may be rewound to PENDING;
  * a worker that already claimed the reissued job keeps its PROCESSING state.
  */

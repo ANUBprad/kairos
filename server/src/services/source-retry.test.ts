@@ -245,15 +245,25 @@ describe("source retry lifecycle", () => {
 
     it("applies retry state in batches without mutating source rows", () => {
         const sources = [
-            { id: "s1", status: "FAILED" as const },
-            { id: "s2", status: "FAILED" as const },
+            {
+                id: "s1",
+                status: "FAILED" as const,
+                metadata: { processingStage: "indexing" },
+            },
+            {
+                id: "s2",
+                status: "FAILED" as const,
+                metadata: { processingStage: "made-up-stage" },
+            },
         ] as any[];
         const result = applySourceRetryState(sources, new Set(["s2"]));
 
         assert.equal(result[0]?.refunded, false);
         assert.equal(result[0]?.canReprocess, true);
+        assert.equal(result[0]?.processingStage, "indexing");
         assert.equal(result[1]?.refunded, true);
         assert.equal(result[1]?.canReprocess, false);
+        assert.equal(result[1]?.processingStage, null);
         assert.equal(sources[0]?.refunded, undefined);
     });
 
@@ -317,6 +327,10 @@ describe("source retry lifecycle", () => {
             undefined,
         );
         assert.ok(state.sources.get("s1")?.metadata.retriedAt);
+        assert.equal(
+            state.sources.get("s1")?.metadata.processingStage,
+            "queued",
+        );
     });
 
     it("refunds a terminal website/PDF failure exactly once", async () => {
@@ -373,6 +387,7 @@ describe("source retry lifecycle", () => {
         assert.deepEqual(dispatched, ["source.process:s1"]);
         assert.equal(chargeCount(), 1);
         assert.equal(state.sources.get("s1")?.status, "PENDING");
+        assert.equal(state.sources.get("s1")?.metadata.processingStage, "queued");
     });
 });
 

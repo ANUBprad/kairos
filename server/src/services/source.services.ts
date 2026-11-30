@@ -20,6 +20,11 @@ import {
     type PdfOcr,
 } from "../lib/sources/pdf.js";
 import { assertSafePublicHttpUrl } from "../lib/safe-fetch.js";
+import {
+    normalizeSourceProcessingStage,
+    withProcessingStage,
+    type SourceProcessingStage,
+} from "../lib/sources/processing-stage.js";
 import prisma from "../lib/db.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import {
@@ -187,7 +192,10 @@ export async function insertSourceCreationInTransaction(
             content: input.data.content ?? null,
             url: input.data.url ?? null,
             status: input.data.status ?? "PENDING",
-            metadata: input.data.metadata,
+            metadata: withProcessingStage(
+                input.data.metadata,
+                "queued",
+            ) as Prisma.InputJsonValue,
         },
         select: sourceSelect,
     });
@@ -257,7 +265,12 @@ export type SourceRetryState = {
     canReprocess: boolean;
 };
 
-export type SourceWithRetryState = SourceRecord & SourceRetryState;
+/** API-only state derived from durable data and worker-reported metadata. */
+export type SourceApiState = SourceRetryState & {
+    processingStage: SourceProcessingStage | null;
+};
+
+export type SourceWithRetryState = SourceRecord & SourceApiState;
 
 type JobDispatcher = (jobKey: string) => Promise<boolean>;
 
@@ -268,12 +281,19 @@ type JobDispatcher = (jobKey: string) => Promise<boolean>;
 export function applySourceRetryState<T extends SourceRecord>(
     sources: T[],
     refundedIds: ReadonlySet<string>,
-): Array<T & SourceRetryState> {
+): Array<T & SourceApiState> {
     return sources.map((source) => {
         const refunded = refundedIds.has(source.id);
+        const metadata =
+            source.metadata && typeof source.metadata === "object"
+                ? (source.metadata as Record<string, unknown>)
+                : {};
         return {
             ...source,
             refunded,
+            processingStage: normalizeSourceProcessingStage(
+                metadata.processingStage,
+            ),
             canReprocess:
                 !refunded &&
                 source.status !== "PROCESSING" &&
@@ -1059,10 +1079,10 @@ export async function reprocessSourceForWorkspace(
         const priorMetadata =
             (source.metadata as Record<string, unknown> | null) ?? {};
         await markSourcePendingIfFailed(sourceId, {
-            ...priorMetadata,
+            ...withProcessingStage(priorMetadata, "queued"),
             processingError: undefined,
             retriedAt: new Date().toISOString(),
-        });
+        } as Prisma.InputJsonValue);
     }
 
     dispatchSourceProcessingJob(jobKey, dispatch);
@@ -1106,10 +1126,10 @@ export async function reprocessSourcesForWorkspace(
             const priorMetadata =
                 (source.metadata as Record<string, unknown> | null) ?? {};
             await markSourcePendingIfFailed(source.id, {
-                ...priorMetadata,
+                ...withProcessingStage(priorMetadata, "queued"),
                 processingError: undefined,
                 retriedAt: new Date().toISOString(),
-            });
+            } as Prisma.InputJsonValue);
         }
 
         dispatchSourceProcessingJob(jobKey, dispatch);

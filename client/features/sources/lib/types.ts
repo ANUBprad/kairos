@@ -1,3 +1,5 @@
+import type { SourceProcessingStage } from "./processing-stage";
+
 export type SourceType =
   | "PDF"
   | "IMAGE"
@@ -20,6 +22,8 @@ export type Source = {
     content: string | null;
     url: string | null;
     status: SourceStatus;
+    /** Worker-reported stage; null for legacy sources with no reported stage. */
+    processingStage?: SourceProcessingStage | null;
     metadata: Record<string, unknown> | null;
     refunded?: boolean;
     canReprocess?: boolean;

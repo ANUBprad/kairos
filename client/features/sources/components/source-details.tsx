@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
-import { ArrowLeft, ExternalLink, RefreshCw, Layers, FileText, Download, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, RefreshCw, Layers, FileText, Download, Loader2 } from "lucide-react";
 import { downloadImageFile } from "../lib/download-image";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import { CircularLoader } from "@/components/ui/circular-loader";
@@ -11,6 +11,12 @@ import { useSource, useReprocessSource } from "../hooks/use-sources";
 import { SOURCE_TYPE_LABELS } from "../lib/constants";
 import { sourceRoutes } from "../lib/routes";
 import { canRetrySource, isSourceRefunded } from "../lib/retry-eligibility";
+import {
+  ACTIVE_SOURCE_PROCESSING_STAGES,
+  SOURCE_PROCESSING_STAGE_LABELS,
+  activeStageIndex,
+  normalizeSourceProcessingStage,
+} from "../lib/processing-stage";
 import { MarkdownPreview } from "./markdown-preview";
 import { SourceStatusBadge } from "./source-status-badge";
 import { SourceTypeIcon } from "./source-type-icon";
@@ -64,6 +70,10 @@ export function SourceDetail({ workspaceId, sourceId }: SourceDetailProps) {
   const fileName = typeof metadata.fileName === "string" ? metadata.fileName : null;
   const chunkCount = typeof metadata.chunkCount === "number" ? metadata.chunkCount : null;
   const processingError = typeof metadata.processingError === "string" ? metadata.processingError : null;
+  const reportedStage = normalizeSourceProcessingStage(
+    source.processingStage ?? metadata.processingStage,
+  );
+  const currentStageIndex = activeStageIndex(reportedStage);
   const isProcessing = source.status === "PENDING" || source.status === "PROCESSING";
   const isRefunded = isSourceRefunded(source);
   const canRetry = canRetrySource(source);
@@ -222,17 +232,50 @@ export function SourceDetail({ workspaceId, sourceId }: SourceDetailProps) {
       {/* Main Content / Status State */}
       {isProcessing ? (
         <div
-          className="space-y-2 rounded-2xl border border-dashed border-border bg-brand-quiet p-12 text-center"
+          className="space-y-4 rounded-2xl border border-dashed border-border bg-brand-quiet p-6 text-center sm:p-12"
           role="status"
         >
           <CircularLoader size={36} className="mx-auto text-brand" />
           <p className="kairos-section-title text-sm text-primary">
             Processing source
           </p>
+          {currentStageIndex >= 0 ? (
+            <ol
+              className="mx-auto flex max-w-xl flex-wrap items-center justify-center gap-2"
+              aria-label="Processing stages"
+            >
+              {ACTIVE_SOURCE_PROCESSING_STAGES.map((stage, index) => {
+                const complete = index < currentStageIndex;
+                const current = index === currentStageIndex;
+                return (
+                  <li
+                    key={stage}
+                    aria-current={current ? "step" : undefined}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px]",
+                      complete && "border-success/30 bg-success/10 text-success",
+                      current && "border-brand/40 bg-brand-soft text-brand",
+                      !complete && !current && "border-border bg-surface text-muted-foreground",
+                    )}
+                  >
+                    <span
+                      className="flex size-4 items-center justify-center rounded-full border border-current text-[9px]"
+                      aria-hidden="true"
+                    >
+                      {complete ? <Check className="size-2.5" /> : index + 1}
+                    </span>
+                    {SOURCE_PROCESSING_STAGE_LABELS[stage]}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              Waiting for the worker to report its current step.
+            </p>
+          )}
           <p className="text-[11px] text-muted-foreground">
-            {source.type === "IMAGE"
-              ? "Running OCR, chunking text, and building the search index."
-              : "Extracting text, chunking passages, and embedding the vector index."}
+            Stages come from the processing worker. This page refreshes automatically while work is running.
           </p>
         </div>
       ) : source.status === "FAILED" ? (
