@@ -26,9 +26,10 @@ function createStorage() {
 
 const SAMPLE: AddSourceDraft = {
   ...EMPTY_ADD_SOURCE_DRAFT,
-  activeTab: "text",
-  textTitle: "Notes",
-  textContent: "hello world",
+  stage: "configure",
+  activeTab: "markdown",
+  markdownTitle: "Notes",
+  markdownContent: "hello world",
   githubUrl: "https://github.com/owner/repo",
   githubTitle: "Repo docs",
   selectedGithubRepoUrl: "https://github.com/owner/repo",
@@ -46,10 +47,15 @@ describe("add source draft key", () => {
 });
 
 describe("add source draft persistence", () => {
-  it("round-trips serializable form state", () => {
+  it("round-trips serializable form state with the two-stage position", () => {
     const storage = createStorage();
     writeAddSourceDraft("ws_1", SAMPLE, storage);
     assert.deepEqual(readAddSourceDraft("ws_1", storage), SAMPLE);
+    assert.equal(
+      (JSON.parse(storage.data.get(addSourceDraftKey("ws_1")) ?? "") as { version: number })
+        .version,
+      2,
+    );
   });
 
   it("never serializes credentials or file objects", () => {
@@ -71,13 +77,36 @@ describe("add source draft persistence", () => {
     assert.ok(!raw.includes("secret_"), "Draft serialized a Notion token");
   });
 
+  it("migrates a legacy Text draft to Markdown and restores the configure stage", () => {
+    const storage = createStorage();
+    storage.setItem(
+      addSourceDraftKey("ws_1"),
+      JSON.stringify({
+        version: 1,
+        activeTab: "text",
+        textTitle: "Old title",
+        textContent: "Old content",
+      }),
+    );
+
+    const draft = readAddSourceDraft("ws_1", storage);
+    assert.equal(draft.activeTab, "markdown");
+    assert.equal(draft.stage, "configure");
+    assert.equal(draft.markdownTitle, "Old title");
+    assert.equal(draft.markdownContent, "Old content");
+    assert.equal("textTitle" in draft, false);
+  });
+
   it("caps oversized text content on read", () => {
     const storage = createStorage();
     storage.setItem(
       addSourceDraftKey("ws_1"),
-      JSON.stringify({ version: 1, ...SAMPLE, textContent: "x".repeat(60_000) }),
+      JSON.stringify({ version: 2, ...SAMPLE, markdownContent: "x".repeat(60_000) }),
     );
-    assert.equal(readAddSourceDraft("ws_1", storage).textContent.length, 50_000);
+    assert.equal(
+      readAddSourceDraft("ws_1", storage).markdownContent.length,
+      50_000,
+    );
   });
 
   it("falls back to an empty draft for malformed or outdated values", () => {
@@ -115,13 +144,17 @@ describe("hasDraftContent", () => {
     assert.equal(hasDraftContent({ ...EMPTY_ADD_SOURCE_DRAFT }), false);
   });
 
-  it("is true once a tab or field is populated", () => {
+  it("is true once a stage, tab, or field is populated", () => {
+    assert.equal(
+      hasDraftContent({ ...EMPTY_ADD_SOURCE_DRAFT, stage: "configure" }),
+      true,
+    );
     assert.equal(
       hasDraftContent({ ...EMPTY_ADD_SOURCE_DRAFT, activeTab: "github" }),
       true,
     );
     assert.equal(
-      hasDraftContent({ ...EMPTY_ADD_SOURCE_DRAFT, textContent: "x" }),
+      hasDraftContent({ ...EMPTY_ADD_SOURCE_DRAFT, markdownContent: "x" }),
       true,
     );
   });

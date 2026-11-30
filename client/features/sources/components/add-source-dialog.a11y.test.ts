@@ -21,6 +21,17 @@ describe("add source dialog accessibility", () => {
     assert.match(source, /role="group" aria-label="Source type"/);
   });
 
+  it("uses a two-stage picker with an animated, keyboard-reversible configure step", () => {
+    assert.match(source, /<AnimatePresence mode="wait" initial=\{false\}>/);
+    assert.match(source, /stage === "select"/);
+    assert.match(source, /setStage\("configure"\)/);
+    assert.match(source, /key=\{`configure-\$\{activeTab\}`\}/);
+    assert.match(source, /aria-label="Back to source types"/);
+    assert.match(source, /if \(stage === "configure"\) setStage\("select"\)/);
+    assert.match(source, /handleClose\(\);/);
+    assert.doesNotMatch(source, /id="text-title"|id="text-content"/);
+  });
+
   it("associates every visible field with a label", () => {
     for (const id of [
       "pdf-title",
@@ -29,8 +40,8 @@ describe("add source dialog accessibility", () => {
       "website-title",
       "youtube-url",
       "youtube-title",
-      "text-title",
-      "text-content",
+      "markdown-title",
+      "markdown-content",
       "github-url-public",
       "github-title-public",
       "github-url-manual",

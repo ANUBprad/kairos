@@ -11,23 +11,28 @@ export type AddSourceTab =
   | "image"
   | "website"
   | "youtube"
-  | "text"
+  | "markdown"
   | "google-drive"
   | "notion"
   | "github";
+
+export type AddSourceStage = "select" | "configure";
 
 const TABS = new Set<AddSourceTab>([
   "pdf",
   "image",
   "website",
   "youtube",
-  "text",
+  "markdown",
   "google-drive",
   "notion",
   "github",
 ]);
 
+const DRAFT_VERSION = 2;
+
 export interface AddSourceDraft {
+  stage: AddSourceStage;
   activeTab: AddSourceTab;
   pdfTitle: string;
   imageTitle: string;
@@ -35,8 +40,8 @@ export interface AddSourceDraft {
   webTitle: string;
   youtubeUrl: string;
   youtubeTitle: string;
-  textTitle: string;
-  textContent: string;
+  markdownTitle: string;
+  markdownContent: string;
   driveSearch: string;
   selectedDriveFileId: string | null;
   notionSearch: string;
@@ -49,6 +54,7 @@ export interface AddSourceDraft {
 }
 
 export const EMPTY_ADD_SOURCE_DRAFT: AddSourceDraft = Object.freeze({
+  stage: "select",
   activeTab: "pdf",
   pdfTitle: "",
   imageTitle: "",
@@ -56,8 +62,8 @@ export const EMPTY_ADD_SOURCE_DRAFT: AddSourceDraft = Object.freeze({
   webTitle: "",
   youtubeUrl: "",
   youtubeTitle: "",
-  textTitle: "",
-  textContent: "",
+  markdownTitle: "",
+  markdownContent: "",
   driveSearch: "",
   selectedDriveFileId: null,
   notionSearch: "",
@@ -101,7 +107,10 @@ function nullableText(value: unknown, max: number): string | null {
   return normalized || null;
 }
 
-/** Reads a draft defensively; malformed or oversized values fall back to empty. */
+/**
+ * Reads a draft defensively. Version 1 stored a `text` tab and untyped
+ * navigation; both are migrated forward to the Markdown two-stage flow.
+ */
 export function readAddSourceDraft(
   workspaceId?: string,
   storage: DraftStorage | null = sessionStorageOrNull(),
@@ -111,28 +120,86 @@ export function readAddSourceDraft(
     const raw = storage.getItem(addSourceDraftKey(workspaceId));
     if (!raw) return { ...EMPTY_ADD_SOURCE_DRAFT };
     const parsed = JSON.parse(raw) as Record<string, unknown> | null;
-    if (!parsed || parsed.version !== 1) return { ...EMPTY_ADD_SOURCE_DRAFT };
+    if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
+      return { ...EMPTY_ADD_SOURCE_DRAFT };
+    }
 
-    const activeTab = parsed.activeTab as AddSourceTab;
+    const migratedTab = parsed.activeTab === "text" ? "markdown" : parsed.activeTab;
+    const activeTab = TABS.has(migratedTab as AddSourceTab)
+      ? (migratedTab as AddSourceTab)
+      : EMPTY_ADD_SOURCE_DRAFT.activeTab;
+    const markdownTitle = text(
+      parsed.markdownTitle ?? parsed.textTitle,
+      300,
+    );
+    const markdownContent = text(
+      parsed.markdownContent ?? parsed.textContent,
+      50_000,
+    );
+    const pdfTitle = text(parsed.pdfTitle, 300);
+    const imageTitle = text(parsed.imageTitle, 300);
+    const webUrl = text(parsed.webUrl, 2000);
+    const webTitle = text(parsed.webTitle, 300);
+    const youtubeUrl = text(parsed.youtubeUrl, 2000);
+    const youtubeTitle = text(parsed.youtubeTitle, 300);
+    const driveSearch = text(parsed.driveSearch, 300);
+    const selectedDriveFileId = nullableText(parsed.selectedDriveFileId, 300);
+    const notionSearch = text(parsed.notionSearch, 300);
+    const selectedNotionPageId = nullableText(parsed.selectedNotionPageId, 300);
+    const githubUrl = text(parsed.githubUrl, 2000);
+    const githubTitle = text(parsed.githubTitle, 300);
+    const githubSearch = text(parsed.githubSearch, 300);
+    const selectedGithubRepoUrl = nullableText(
+      parsed.selectedGithubRepoUrl,
+      2000,
+    );
+    const isManualGithubUrl = parsed.isManualGithubUrl === true;
+    const hasLegacyDetails =
+      activeTab !== "pdf" ||
+      pdfTitle.length > 0 ||
+      imageTitle.length > 0 ||
+      webUrl.length > 0 ||
+      webTitle.length > 0 ||
+      youtubeUrl.length > 0 ||
+      youtubeTitle.length > 0 ||
+      markdownTitle.length > 0 ||
+      markdownContent.length > 0 ||
+      driveSearch.length > 0 ||
+      selectedDriveFileId !== null ||
+      notionSearch.length > 0 ||
+      selectedNotionPageId !== null ||
+      githubUrl.length > 0 ||
+      githubTitle.length > 0 ||
+      githubSearch.length > 0 ||
+      selectedGithubRepoUrl !== null ||
+      isManualGithubUrl;
+    const stage =
+      parsed.stage === "select" || parsed.stage === "configure"
+        ? parsed.stage
+        : hasLegacyDetails
+          ? "configure"
+          : "select";
+
     return {
-      activeTab: TABS.has(activeTab) ? activeTab : EMPTY_ADD_SOURCE_DRAFT.activeTab,
-      pdfTitle: text(parsed.pdfTitle, 300),
-      imageTitle: text(parsed.imageTitle, 300),
-      webUrl: text(parsed.webUrl, 2000),
-      webTitle: text(parsed.webTitle, 300),
-      youtubeUrl: text(parsed.youtubeUrl, 2000),
-      youtubeTitle: text(parsed.youtubeTitle, 300),
-      textTitle: text(parsed.textTitle, 300),
-      textContent: text(parsed.textContent, 50_000),
-      driveSearch: text(parsed.driveSearch, 300),
-      selectedDriveFileId: nullableText(parsed.selectedDriveFileId, 300),
-      notionSearch: text(parsed.notionSearch, 300),
-      selectedNotionPageId: nullableText(parsed.selectedNotionPageId, 300),
-      githubUrl: text(parsed.githubUrl, 2000),
-      githubTitle: text(parsed.githubTitle, 300),
-      githubSearch: text(parsed.githubSearch, 300),
-      selectedGithubRepoUrl: nullableText(parsed.selectedGithubRepoUrl, 2000),
-      isManualGithubUrl: parsed.isManualGithubUrl === true,
+      stage,
+      activeTab,
+      pdfTitle,
+      imageTitle,
+      webUrl,
+      webTitle,
+      youtubeUrl,
+      youtubeTitle,
+      markdownTitle,
+      markdownContent,
+      driveSearch,
+      selectedDriveFileId,
+      notionSearch,
+      selectedNotionPageId,
+      githubUrl,
+      githubTitle,
+      githubSearch,
+      selectedGithubRepoUrl,
+      isManualGithubUrl,
     };
   } catch {
     return { ...EMPTY_ADD_SOURCE_DRAFT };
@@ -141,6 +208,7 @@ export function readAddSourceDraft(
 
 export function hasDraftContent(draft: AddSourceDraft): boolean {
   return (
+    draft.stage === "configure" ||
     draft.activeTab !== EMPTY_ADD_SOURCE_DRAFT.activeTab ||
     draft.pdfTitle.length > 0 ||
     draft.imageTitle.length > 0 ||
@@ -148,8 +216,8 @@ export function hasDraftContent(draft: AddSourceDraft): boolean {
     draft.webTitle.length > 0 ||
     draft.youtubeUrl.length > 0 ||
     draft.youtubeTitle.length > 0 ||
-    draft.textTitle.length > 0 ||
-    draft.textContent.length > 0 ||
+    draft.markdownTitle.length > 0 ||
+    draft.markdownContent.length > 0 ||
     draft.driveSearch.length > 0 ||
     draft.selectedDriveFileId !== null ||
     draft.notionSearch.length > 0 ||
@@ -171,7 +239,7 @@ export function writeAddSourceDraft(
   try {
     storage.setItem(
       addSourceDraftKey(workspaceId),
-      JSON.stringify({ version: 1, ...draft }),
+      JSON.stringify({ version: DRAFT_VERSION, ...draft }),
     );
   } catch {
     // Storage can be unavailable or full; the in-memory form still works.

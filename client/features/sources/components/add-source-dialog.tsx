@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   Upload,
   ImageIcon,
   Globe,
@@ -16,6 +17,7 @@ import {
   Star,
   RefreshCw,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { GithubIcon } from "@/components/ui/github-icon";
 
@@ -48,6 +50,7 @@ import {
   hasDraftContent,
   readAddSourceDraft,
   writeAddSourceDraft,
+  type AddSourceStage,
   type AddSourceTab,
 } from "../lib/add-source-draft";
 
@@ -84,7 +87,7 @@ const SOURCE_TABS: Array<{ id: AddSourceTab; label: string; icon: React.ReactNod
   },
   { id: "website", label: "Web URL", icon: <Globe className="size-5" /> },
   { id: "youtube", label: "YouTube", icon: <YoutubeIcon size={20} /> },
-  { id: "text", label: "Text", icon: <FileText className="size-5" /> },
+  { id: "markdown", label: "Markdown", icon: <FileText className="size-5" /> },
   { id: "github", label: "GitHub", icon: <GithubIcon size={20} /> },
 ];
 
@@ -266,7 +269,11 @@ export function AddSourceDialog({
   const [restoredDraft] = useState(() => readAddSourceDraft(workspaceId));
   const hasRestoredDraft = hasDraftContent(restoredDraft);
 
+  const [stage, setStage] = useState<AddSourceStage>(restoredDraft.stage);
   const [activeTab, setActiveTab] = useState<AddSourceTab>(restoredDraft.activeTab);
+  const selectedSourceLabel =
+    SOURCE_TABS.find((tab) => tab.id === activeTab)?.label ?? "Source";
+  const reduceMotion = useReducedMotion();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [callbackError, setCallbackError] = useState(() =>
@@ -295,8 +302,8 @@ export function AddSourceDialog({
   const [webTitle, setWebTitle] = useState(restoredDraft.webTitle);
   const [youtubeUrl, setYoutubeUrl] = useState(restoredDraft.youtubeUrl);
   const [youtubeTitle, setYoutubeTitle] = useState(restoredDraft.youtubeTitle);
-  const [textTitle, setTextTitle] = useState(restoredDraft.textTitle);
-  const [textContent, setTextContent] = useState(restoredDraft.textContent);
+  const [markdownTitle, setMarkdownTitle] = useState(restoredDraft.markdownTitle);
+  const [markdownContent, setMarkdownContent] = useState(restoredDraft.markdownContent);
 
   // Integration specific states
   const [driveSearch, setDriveSearch] = useState(restoredDraft.driveSearch);
@@ -326,6 +333,7 @@ export function AddSourceDialog({
   useEffect(() => {
     if (!isDialogOpen) return;
     writeAddSourceDraft(workspaceId, {
+      stage,
       activeTab,
       pdfTitle,
       imageTitle,
@@ -333,8 +341,8 @@ export function AddSourceDialog({
       webTitle,
       youtubeUrl,
       youtubeTitle,
-      textTitle,
-      textContent,
+      markdownTitle,
+      markdownContent,
       driveSearch,
       selectedDriveFileId,
       notionSearch,
@@ -348,6 +356,7 @@ export function AddSourceDialog({
   }, [
     workspaceId,
     isDialogOpen,
+    stage,
     activeTab,
     pdfTitle,
     imageTitle,
@@ -355,8 +364,8 @@ export function AddSourceDialog({
     webTitle,
     youtubeUrl,
     youtubeTitle,
-    textTitle,
-    textContent,
+    markdownTitle,
+    markdownContent,
     driveSearch,
     selectedDriveFileId,
     notionSearch,
@@ -483,9 +492,8 @@ export function AddSourceDialog({
   const githubNeedsReconnectForUi =
     !!integrations?.github?.needsReconnect || Boolean(githubConnectionIssue);
 
-  if (!isDialogOpen) return null;
-
   const resetForm = () => {
+    setStage("select");
     setActiveTab("pdf");
     setPdfFile(null);
     setPdfTitle("");
@@ -495,8 +503,8 @@ export function AddSourceDialog({
     setWebTitle("");
     setYoutubeUrl("");
     setYoutubeTitle("");
-    setTextTitle("");
-    setTextContent("");
+    setMarkdownTitle("");
+    setMarkdownContent("");
     setDriveSearch("");
     setSelectedDriveFileId(null);
     setNotionSearch("");
@@ -512,17 +520,39 @@ export function AddSourceDialog({
   };
 
   /** Closing keeps the recoverable draft; only an explicit reset clears it. */
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setError(null);
     setCallbackError(null);
     if (onOpenChange) onOpenChange(false);
     if (onClose) onClose();
-  };
+  }, [onClose, onOpenChange]);
 
   const handleClearDraft = () => {
     clearAddSourceDraft(workspaceId);
     resetForm();
   };
+
+  const handleBack = () => {
+    setError(null);
+    setStage("select");
+  };
+
+  // Escape steps back to the source picker before it closes the dialog. This
+  // keeps keyboard and mobile users from losing a half-filled source form.
+  useEffect(() => {
+    if (!isDialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (stage === "configure") setStage("select");
+      else handleClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleClose, isDialogOpen, stage]);
+
+  if (!isDialogOpen) return null;
 
   const handleConnectGoogleDrive = async () => {
     setError(null);
@@ -587,8 +617,11 @@ export function AddSourceDialog({
     if (activeTab === "image" && !imageFile) return setError("Please select an image file.");
     if (activeTab === "website" && !webUrl.trim()) return setError("Please enter a valid website URL.");
     if (activeTab === "youtube" && !youtubeUrl.trim()) return setError("Please enter a valid YouTube video URL.");
-    if (activeTab === "text" && (!textTitle.trim() || !textContent.trim())) {
-      return setError("Please enter both a title and text content.");
+    if (
+      activeTab === "markdown" &&
+      (!markdownTitle.trim() || !markdownContent.trim())
+    ) {
+      return setError("Please enter both a title and Markdown content.");
     }
     if (activeTab === "google-drive" && !selectedDriveFileId) {
       return setError("Please select a supported file from the list.");
@@ -624,10 +657,14 @@ export function AddSourceDialog({
             ? onImportYoutube(youtubeUrl.trim(), title(youtubeTitle))
             : importYoutubeMutation.mutateAsync({ url: youtubeUrl.trim(), title: title(youtubeTitle) }));
           break;
-        case "text":
+        case "markdown":
           await (onCreateTextSource
-            ? onCreateTextSource(textTitle.trim(), textContent.trim())
-            : createSourceMutation.mutateAsync({ type: "TEXT", title: textTitle.trim(), content: textContent.trim() }));
+            ? onCreateTextSource(markdownTitle.trim(), markdownContent.trim())
+            : createSourceMutation.mutateAsync({
+                type: "MARKDOWN",
+                title: markdownTitle.trim(),
+                content: markdownContent.trim(),
+              }));
           break;
         case "google-drive":
           await importGoogleDriveMutation.mutateAsync(selectedDriveFileId!);
@@ -654,14 +691,14 @@ export function AddSourceDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-2 backdrop-blur-xs sm:p-4"
       onMouseDown={(e) => dismissOnBackdropClick(e, handleClose)}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-source-dialog-title"
-        className="kairos-panel max-h-[calc(100vh-2rem)] w-full max-w-2xl animate-fadeIn overflow-y-auto text-foreground shadow-[var(--shadow-lift)] motion-reduce:animate-none"
+        className="kairos-panel max-h-[calc(100dvh-1rem)] w-full max-w-2xl animate-fadeIn overflow-y-auto text-foreground shadow-[var(--shadow-lift)] motion-reduce:animate-none sm:max-h-[calc(100vh-2rem)]"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border bg-surface px-6 py-4">
@@ -684,74 +721,108 @@ export function AddSourceDialog({
           </button>
         </div>
 
-        {/* Source type grid — 4 × 2 */}
-        <div className="select-none border-b border-border bg-brand-quiet px-4 py-4">
-          <div role="group" aria-label="Source type" className="grid grid-cols-4 gap-2">
-            {SOURCE_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setError(null);
-                }}
-                aria-pressed={activeTab === tab.id}
-                className={cn(
-                  "flex min-h-[4.25rem] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border px-1.5 py-2.5 text-[11px] font-medium transition-colors motion-reduce:transition-none",
-                  activeTab === tab.id
-                    ? "border-brand/40 bg-brand-soft text-brand"
-                    : "border-border bg-surface text-muted-foreground hover:border-brand/30 hover:bg-brand-quiet hover:text-foreground",
-                )}
-              >
-                <span
-                  className="flex size-5 shrink-0 items-center justify-center overflow-visible [&_svg]:size-5"
-                  aria-hidden="true"
-                >
-                  {tab.icon}
-                </span>
-                <span className="text-center leading-snug line-clamp-2">
-                  {tab.label}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Content Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {callbackError && (
-            <div
-              className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning"
-              role="alert"
-            >
-              <div className="flex items-start gap-2">
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <p className="font-medium">Connection needs attention</p>
-                  <p>{callbackError.message}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCallbackError(null);
-                        void refetchIntegrations();
-                      }}
-                      className="cursor-pointer rounded-lg border border-warning/30 px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-warning/10 motion-reduce:transition-none"
-                    >
-                      Retry connection check
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCallbackError(null)}
-                      className="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
+        {callbackError && (
+          <div
+            className="m-4 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning"
+            role="alert"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className="font-medium">Connection needs attention</p>
+                <p>{callbackError.message}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCallbackError(null);
+                      void refetchIntegrations();
+                    }}
+                    className="cursor-pointer rounded-lg border border-warning/30 px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-warning/10 motion-reduce:transition-none"
+                  >
+                    Retry connection check
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCallbackError(null)}
+                    className="cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none"
+                  >
+                    Dismiss
+                  </button>
                 </div>
               </div>
             </div>
-          )}
+          </div>
+        )}
+
+        <AnimatePresence mode="wait" initial={false}>
+          {stage === "select" ? (
+            <motion.div
+              key="select"
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -18 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: -18 }}
+              transition={{ duration: reduceMotion ? 0 : 0.18 }}
+              className="select-none border-b border-border bg-brand-quiet px-4 py-4"
+            >
+              <p className="mb-3 text-center text-[11px] text-muted-foreground">
+                Choose what you want to add to this workspace.
+              </p>
+              <div role="group" aria-label="Source type" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {SOURCE_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setStage("configure");
+                      setError(null);
+                    }}
+                    aria-pressed={activeTab === tab.id}
+                    className={cn(
+                      "flex min-h-[4.25rem] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border px-1.5 py-2.5 text-[11px] font-medium transition-colors motion-reduce:transition-none",
+                      activeTab === tab.id
+                        ? "border-brand/40 bg-brand-soft text-brand"
+                        : "border-border bg-surface text-muted-foreground hover:border-brand/30 hover:bg-brand-quiet hover:text-foreground",
+                    )}
+                  >
+                    <span
+                      className="flex size-5 shrink-0 items-center justify-center overflow-visible [&_svg]:size-5"
+                      aria-hidden="true"
+                    >
+                      {tab.icon}
+                    </span>
+                    <span className="text-center leading-snug line-clamp-2">
+                      {tab.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.form
+              key={`configure-${activeTab}`}
+              onSubmit={handleSubmit}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 18 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 18 }}
+              transition={{ duration: reduceMotion ? 0 : 0.18 }}
+              className="space-y-4 p-4 sm:p-6"
+            >
+              <div className="flex items-center gap-2 pb-1">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  aria-label="Back to source types"
+                  className="flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-brand-quiet hover:text-brand motion-reduce:transition-none"
+                >
+                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                  Back
+                </button>
+                <span className="text-[11px] font-medium text-foreground">
+                  {selectedSourceLabel}
+                </span>
+              </div>
 
           {error && (
             <div
@@ -1311,33 +1382,33 @@ export function AddSourceDialog({
             </div>
           )}
 
-          {/* 6. Raw Text */}
-          {activeTab === "text" && (
+          {/* 6. Markdown */}
+          {activeTab === "markdown" && (
             <div className="space-y-4">
               <div>
-                <label htmlFor="text-title" className="mb-1 block text-xs font-medium text-foreground">
+                <label htmlFor="markdown-title" className="mb-1 block text-xs font-medium text-foreground">
                   Title
                 </label>
                 <input
-                  id="text-title"
+                  id="markdown-title"
                   type="text"
                   placeholder="e.g. Chapter 1 Notes"
-                  value={textTitle}
-                  onChange={(e) => setTextTitle(e.target.value)}
+                  value={markdownTitle}
+                  onChange={(e) => setMarkdownTitle(e.target.value)}
                   className={FORM_CONTROL_CLASSNAME}
                 />
               </div>
 
               <div>
-                <label htmlFor="text-content" className="mb-1 block text-xs font-medium text-foreground">
-                  Content
+                <label htmlFor="markdown-content" className="mb-1 block text-xs font-medium text-foreground">
+                  Markdown
                 </label>
                 <textarea
-                  id="text-content"
+                  id="markdown-content"
                   rows={6}
-                  placeholder="Paste your text content here..."
-                  value={textContent}
-                  onChange={(e) => setTextContent(e.target.value)}
+                  placeholder="Paste Markdown content here..."
+                  value={markdownContent}
+                  onChange={(e) => setMarkdownContent(e.target.value)}
                   className={cn(FORM_CONTROL_CLASSNAME, "font-mono")}
                 />
               </div>
@@ -1748,7 +1819,9 @@ export function AddSourceDialog({
               )}
             </button>
           </div>
-        </form>
+            </motion.form>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );
