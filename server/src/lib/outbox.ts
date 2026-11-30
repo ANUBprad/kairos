@@ -128,11 +128,91 @@ const JOB_LEASE_MS = 15 * 60 * 1000;
 /** Heartbeats renew the lease well inside the recovery window. */
 const DEFAULT_HEARTBEAT_MS = 60_000;
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
+/** A rate-limited provider needs a minute-scale wait, not sub-second retries. */
+const MAX_PROVIDER_BACKOFF_MS = 15 * 60 * 1000;
 
 function errorMessage(error: unknown): string {
     if (error instanceof Error) return error.message;
     if (typeof error === "string") return error;
     return "Durable job failed";
+}
+
+function errorRecord(error: unknown): Record<string, unknown> {
+    return error && typeof error === "object"
+        ? (error as Record<string, unknown>)
+        : {};
+}
+
+/**
+ * Conservative backoff for provider failures. Only structured hints are read;
+ * upstream error text is never parsed. Rate limits use the provider's
+ * Retry-After when present, otherwise a full minute so a per-minute quota can
+ * recover instead of being burned again by sub-second retries.
+ */
+function retryBackoffMs(error: unknown, attempts: number): number {
+    const exponential = Math.min(1000 * 2 ** (attempts - 1), MAX_BACKOFF_MS);
+    const record = errorRecord(error);
+    const retryAfterSeconds =
+        typeof record.retryAfterSeconds === "number" &&
+        Number.isFinite(record.retryAfterSeconds) &&
+        record.retryAfterSeconds > 0
+            ? record.retryAfterSeconds
+            : undefined;
+    const status =
+        typeof record.status === "number"
+            ? record.status
+            : typeof record.statusCode === "number"
+                ? (record.statusCode as number)
+                : undefined;
+    const code = typeof record.code === "string" ? record.code : "";
+    const rateLimited =
+        retryAfterSeconds !== undefined ||
+        status === 429 ||
+        /RATE_LIMIT/.test(code);
+
+    if (!rateLimited) return exponential;
+    return Math.min(
+        Math.max(exponential, (retryAfterSeconds ?? 60) * 1000),
+        MAX_PROVIDER_BACKOFF_MS,
+    );
+}
+
+function failureCode(error: unknown): string | undefined {
+    const record = errorRecord(error);
+    const code = record.code;
+    if (typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(code)) {
+        return code;
+    }
+    const status =
+        typeof record.status === "number"
+            ? record.status
+            : typeof record.statusCode === "number"
+                ? (record.statusCode as number)
+                : undefined;
+    if (status === 429) return "RATE_LIMIT";
+    if (status === 401 || status === 403) return "AUTH";
+    if (status === 400 || status === 404 || status === 422) {
+        return "CONFIGURATION";
+    }
+    if (status === 408 || status === 504) return "TIMEOUT";
+    if (status !== undefined && status >= 500) return "UNAVAILABLE";
+    return undefined;
+}
+
+/**
+ * Bad credentials and invalid provider configuration will not become correct
+ * through more attempts. Terminate immediately so the user sees a clear,
+ * refundable failure instead of silent repeated provider calls.
+ */
+function isPermanentProviderError(error: unknown): boolean {
+    const code = failureCode(error);
+    if (code === "AUTH" || code === "CONFIGURATION") return true;
+    const status =
+        typeof errorRecord(error).status === "number"
+            ? (errorRecord(error).status as number)
+            : undefined;
+    return status === 400 || status === 401 || status === 403 ||
+        status === 404 || status === 422;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -462,6 +542,7 @@ async function compensateDeadJobInner(job: DurableJobRow, error: unknown): Promi
             });
             if (!current || current.status === "READY") return;
 
+            const code = failureCode(error);
             const changed = await tx.source.updateMany({
                 where: { id: sourceId, status: { not: "READY" as const } },
                 data: {
@@ -469,6 +550,7 @@ async function compensateDeadJobInner(job: DurableJobRow, error: unknown): Promi
                     metadata: {
                         ...asRecord(source.metadata),
                         processingError: message,
+                        ...(code ? { processingErrorCode: code } : {}),
                     },
                 },
             });
@@ -480,10 +562,14 @@ async function compensateDeadJobInner(job: DurableJobRow, error: unknown): Promi
             });
             if (!workspace?.userId) return;
 
+            const refundIdempotencyKey =
+                typeof payload.refundIdempotencyKey === "string"
+                    ? payload.refundIdempotencyKey
+                    : `source-refund:${sourceId}`;
             await refundChargeInTransaction(tx, {
                 chargeIdempotencyKey:
                     chargeIdempotencyKey ?? `source-charge:${sourceId}`,
-                refundIdempotencyKey: `source-refund:${sourceId}`,
+                refundIdempotencyKey,
                 expectedUserId: workspace.userId,
                 reason: message,
             });
@@ -516,7 +602,7 @@ export async function releaseDurableJob(
     if (token && !isDurableJobLeaseActive(job, token)) return null;
 
     const attempts = job.attempts + 1;
-    const dead = attempts >= job.maxAttempts;
+    const dead = attempts >= job.maxAttempts || isPermanentProviderError(error);
     const message = errorMessage(error);
     const staleCondition = {
         status: "PROCESSING" as const,
@@ -545,7 +631,7 @@ export async function releaseDurableJob(
         return null;
     }
 
-    const backoffMs = Math.min(1000 * 2 ** (attempts - 1), MAX_BACKOFF_MS);
+    const backoffMs = retryBackoffMs(error, attempts);
     const updated = await durableJobs(store()).updateMany({
         where: { key, ...staleCondition },
         data: {

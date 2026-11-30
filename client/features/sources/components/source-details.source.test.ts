@@ -33,6 +33,17 @@ describe("source detail processing states", () => {
   it("keeps the real failure and retry controls", () => {
     assert.match(source, /canRetrySource\(source\)/);
     assert.match(source, /reprocessMutation\.mutate\(source\.id\)/);
-    assert.match(source, /processingError \|\| "An error occurred/);
+    assert.match(source, /canReimportSource\(source\)/);
+    assert.match(source, /reimportMutation\.mutate\(source\.id\)/);
+  });
+
+  it("renders sanitized failure explanations and action errors", () => {
+    assert.match(source, /describeSourceFailure\(source\)/);
+    assert.match(source, /failure\?\.message/);
+    assert.match(source, /hasActionError &&/);
+    assert.match(source, /\{actionMessage\}/);
+    assert.doesNotMatch(source, /processingError \|\|/);
+    assert.doesNotMatch(source, /reimportMessage/);
+    assert.doesNotMatch(source, /isRefunded &&/);
   });
 });

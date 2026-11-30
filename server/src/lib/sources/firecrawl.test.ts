@@ -125,6 +125,12 @@ describe("website scraping", () => {
                 pattern: /took too long/i,
             },
             {
+                thrown: Object.assign(new Error("secret-auth-detail"), {
+                    status: 401,
+                }),
+                pattern: /API credentials/i,
+            },
+            {
                 thrown: Object.assign(new Error("secret-blocked-detail"), {
                     status: 403,
                     reason: "blocked",

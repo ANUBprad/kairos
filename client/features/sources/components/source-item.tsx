@@ -2,11 +2,12 @@
 
 import React from "react";
 import { Source } from "../lib/types";
-import { Trash2, Check, Eye, RefreshCw } from "lucide-react";
+import { Trash2, Check, Eye, Loader2, RefreshCw } from "lucide-react";
 import { SourceTypeIcon } from "./source-type-icon";
 import { SourceStatusBadge } from "./source-status-badge";
 import { SOURCE_TYPE_LABELS } from "../lib/constants";
-import { canRetrySource, isSourceRefunded } from "../lib/retry-eligibility";
+import { canReimportSource, canRetrySource } from "../lib/retry-eligibility";
+import { describeSourceFailure } from "../lib/source-failure";
 import { cn } from "@/lib/utils";
 
 interface SourceItemProps {
@@ -17,6 +18,8 @@ interface SourceItemProps {
   onPreview: (source: Source) => void;
   onRetry?: (id: string) => void;
   isRetrying?: boolean;
+  onReimport?: (id: string) => void;
+  isReimporting?: boolean;
 }
 
 export function SourceItem({
@@ -27,9 +30,13 @@ export function SourceItem({
   onPreview,
   onRetry,
   isRetrying = false,
+  onReimport,
+  isReimporting = false,
 }: SourceItemProps) {
   const canRetry = canRetrySource(source);
-  const refunded = isSourceRefunded(source);
+  const canReimport = canReimportSource(source);
+  const failure = describeSourceFailure(source);
+  const busy = isRetrying || isReimporting;
 
   return (
     <div
@@ -88,29 +95,54 @@ export function SourceItem({
                   e.stopPropagation();
                   onRetry(source.id);
                 }}
-                disabled={isRetrying}
+                disabled={busy}
                 title="Retry processing"
                 aria-label={`Retry processing ${source.title}`}
                 className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1 py-0.5 text-[10px] font-medium text-foreground transition-colors hover:bg-brand-quiet disabled:opacity-50 motion-reduce:transition-none"
               >
-                <RefreshCw
-                  className={cn(
-                    "size-2.5",
-                    isRetrying && "motion-safe:animate-spin",
-                  )}
-                  aria-hidden="true"
-                />
+                {isRetrying ? (
+                  <Loader2
+                    className="size-2.5 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <RefreshCw className="size-2.5" aria-hidden="true" />
+                )}
                 Retry
               </button>
-            ) : source.status === "FAILED" && refunded ? (
-              <span
-                title="This source was refunded. Import it again to be charged and processed."
-                className="rounded-md border border-border bg-muted px-1 py-0.5 text-[10px] font-medium text-foreground"
+            ) : canReimport && onReimport ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReimport(source.id);
+                }}
+                disabled={busy}
+                title={failure?.message}
+                aria-label={`Re-import ${source.title}`}
+                className="inline-flex items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-1 py-0.5 text-[10px] font-medium text-warning transition-colors hover:bg-warning/20 disabled:opacity-50 motion-reduce:transition-none"
               >
+                {isReimporting ? (
+                  <Loader2
+                    className="size-2.5 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <RefreshCw className="size-2.5" aria-hidden="true" />
+                )}
                 Re-import
-              </span>
+              </button>
             ) : null}
           </div>
+
+          {failure && (
+            <p
+              className="mt-0.5 truncate text-[10px] text-muted-foreground"
+              title={failure.message}
+            >
+              {failure.shortMessage}
+            </p>
+          )}
         </div>
       </div>
 

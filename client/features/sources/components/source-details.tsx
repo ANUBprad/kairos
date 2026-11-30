@@ -7,10 +7,15 @@ import { ArrowLeft, Check, ExternalLink, RefreshCw, Layers, FileText, Download, 
 import { downloadImageFile } from "../lib/download-image";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import { CircularLoader } from "@/components/ui/circular-loader";
-import { useSource, useReprocessSource } from "../hooks/use-sources";
+import {
+  useReimportSource,
+  useReprocessSource,
+  useSource,
+} from "../hooks/use-sources";
 import { SOURCE_TYPE_LABELS } from "../lib/constants";
 import { sourceRoutes } from "../lib/routes";
-import { canRetrySource, isSourceRefunded } from "../lib/retry-eligibility";
+import { canReimportSource, canRetrySource } from "../lib/retry-eligibility";
+import { describeSourceFailure } from "../lib/source-failure";
 import {
   ACTIVE_SOURCE_PROCESSING_STAGES,
   SOURCE_PROCESSING_STAGE_LABELS,
@@ -30,6 +35,7 @@ interface SourceDetailProps {
 export function SourceDetail({ workspaceId, sourceId }: SourceDetailProps) {
   const { data: source, isLoading, error } = useSource(workspaceId, sourceId);
   const reprocessMutation = useReprocessSource(workspaceId);
+  const reimportMutation = useReimportSource(workspaceId);
   const [isDownloadingImage, setIsDownloadingImage] = useState(false);
 
   if (isLoading) {
@@ -69,16 +75,20 @@ export function SourceDetail({ workspaceId, sourceId }: SourceDetailProps) {
   const fileUrl = typeof metadata.fileUrl === "string" ? metadata.fileUrl : null;
   const fileName = typeof metadata.fileName === "string" ? metadata.fileName : null;
   const chunkCount = typeof metadata.chunkCount === "number" ? metadata.chunkCount : null;
-  const processingError = typeof metadata.processingError === "string" ? metadata.processingError : null;
+  const failure = describeSourceFailure(source);
   const reportedStage = normalizeSourceProcessingStage(
     source.processingStage ?? metadata.processingStage,
   );
   const currentStageIndex = activeStageIndex(reportedStage);
   const isProcessing = source.status === "PENDING" || source.status === "PROCESSING";
-  const isRefunded = isSourceRefunded(source);
   const canRetry = canRetrySource(source);
-  const reimportMessage =
-    "This source was refunded after a terminal failure. Import it again to be charged and processed.";
+  const canReimport = canReimportSource(source);
+  const actionError = reprocessMutation.error ?? reimportMutation.error;
+  const hasActionError = Boolean(actionError);
+  const actionMessage =
+    actionError instanceof Error && actionError.message
+      ? actionError.message
+      : "The source action could not be completed. Try again.";
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 p-4 pb-10 sm:p-6 md:p-8">
@@ -127,27 +137,46 @@ export function SourceDetail({ workspaceId, sourceId }: SourceDetailProps) {
           <button
             type="button"
             onClick={() => reprocessMutation.mutate(source.id)}
-            disabled={reprocessMutation.isPending}
+            disabled={reprocessMutation.isPending || reimportMutation.isPending}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-brand/30 hover:bg-brand-quiet hover:text-brand disabled:opacity-50 motion-reduce:transition-none"
           >
             <RefreshCw
               className={cn(
                 "size-3.5",
-                reprocessMutation.isPending && "animate-spin motion-reduce:animate-none"
+                reprocessMutation.isPending && "motion-safe:animate-spin"
               )}
               aria-hidden="true"
             />
-            Retry
+            {reprocessMutation.isPending ? "Retrying…" : "Retry"}
           </button>
-        ) : isRefunded && source.status === "FAILED" ? (
-          <span
-            title={reimportMessage}
-            className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning"
+        ) : canReimport ? (
+          <button
+            type="button"
+            onClick={() => reimportMutation.mutate(source.id)}
+            disabled={reprocessMutation.isPending || reimportMutation.isPending}
+            title={failure?.message}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-warning/30 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-warning/20 disabled:opacity-50 motion-reduce:transition-none"
           >
-            Re-import required
-          </span>
+            <RefreshCw
+              className={cn(
+                "size-3.5",
+                reimportMutation.isPending && "motion-safe:animate-spin"
+              )}
+              aria-hidden="true"
+            />
+            {reimportMutation.isPending ? "Re-importing…" : "Re-import"}
+          </button>
         ) : null}
       </div>
+
+      {hasActionError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
+          {actionMessage}
+        </div>
+      )}
 
       {/* External URL if present */}
       {source.url && source.type !== "IMAGE" && (
@@ -284,11 +313,9 @@ export function SourceDetail({ workspaceId, sourceId }: SourceDetailProps) {
           role="alert"
         >
           <p className="font-semibold">Processing failed</p>
-          {isRefunded && (
-            <p className="text-warning">{reimportMessage}</p>
-          )}
           <p className="text-muted-foreground">
-            {processingError || "An error occurred during extraction or embedding."}
+            {failure?.message ??
+              "Processing stopped before this source was ready for grounded answers."}
           </p>
         </div>
       ) : source.content ? (

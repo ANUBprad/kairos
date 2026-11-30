@@ -21,6 +21,7 @@ import {
     importWebSearchSource,
     importYoutubeSource,
     listSourcesForWorkspace,
+    reimportWebsiteSourceForWorkspace,
     reprocessSourceForWorkspace,
     reprocessSourcesForWorkspace,
     uploadImageSource,
@@ -320,6 +321,22 @@ export async function importWebSearch(req: Request, res: Response) {
 export async function reprocessSource(req: Request, res: Response) {
     const { workspaceId, sourceId } = parseSourceParams(req.params);
     const result = await reprocessSourceForWorkspace(
+        workspaceId,
+        sourceId,
+        req.session.user.id,
+    );
+    res.json(result);
+}
+
+/**
+ * Handles HTTP POST request to re-import a refunded website source with a new charge.
+ *
+ * @param req - Express request with workspaceId and sourceId params
+ * @param res - Express response confirming the paid re-import was queued
+ */
+export async function reimportSource(req: Request, res: Response) {
+    const { workspaceId, sourceId } = parseSourceParams(req.params);
+    const result = await reimportWebsiteSourceForWorkspace(
         workspaceId,
         sourceId,
         req.session.user.id,

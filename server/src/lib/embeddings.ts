@@ -21,6 +21,90 @@ export type EmbedTextsResult = {
     promptTokens: number;
 };
 
+export type EmbeddingFailureCode =
+    | "RATE_LIMIT"
+    | "AUTH"
+    | "CONFIGURATION"
+    | "TIMEOUT"
+    | "UNAVAILABLE"
+    | "PROVIDER";
+
+/**
+ * Safe, structured embedding failure. Provider response bodies are never
+ * copied into the message: they can contain account identifiers and quota
+ * details that must not be persisted in source metadata or shown to users.
+ * The status/code/retry hint is kept for the durable-job retry policy.
+ */
+export class EmbeddingProviderError extends Error {
+    readonly code: EmbeddingFailureCode;
+    readonly status?: number;
+    readonly retryAfterSeconds?: number;
+
+    constructor(
+        message: string,
+        options: {
+            code: EmbeddingFailureCode;
+            status?: number;
+            retryAfterSeconds?: number;
+            cause?: unknown;
+        },
+    ) {
+        super(message, options.cause ? { cause: options.cause } : undefined);
+        this.name = "EmbeddingProviderError";
+        this.code = options.code;
+        this.status = options.status;
+        this.retryAfterSeconds = options.retryAfterSeconds;
+    }
+}
+
+export function classifyEmbeddingStatus(status: number): EmbeddingFailureCode {
+    if (status === 429) return "RATE_LIMIT";
+    if (status === 401 || status === 403) return "AUTH";
+    if (status === 400 || status === 404 || status === 422) return "CONFIGURATION";
+    if (status === 408 || status === 504) return "TIMEOUT";
+    if (status >= 500) return "UNAVAILABLE";
+    return "PROVIDER";
+}
+
+/** Reads Retry-After without trusting its shape. */
+export function parseRetryAfterSeconds(value: string | null): number | undefined {
+    if (!value) return undefined;
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    if (/^\d+$/.test(trimmed)) {
+        const seconds = Number(trimmed);
+        return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+    }
+    const date = Date.parse(trimmed);
+    if (Number.isNaN(date)) return undefined;
+    const seconds = Math.ceil((date - Date.now()) / 1000);
+    return seconds > 0 ? seconds : undefined;
+}
+
+/**
+ * Maps an HTTP failure to a user-safe message. No upstream text is included,
+ * so this is safe to persist in source metadata, the credit ledger and logs.
+ */
+export function safeEmbeddingFailureMessage(
+    provider: "Gemini" | "OpenAI",
+    status: number,
+): string {
+    switch (classifyEmbeddingStatus(status)) {
+        case "RATE_LIMIT":
+            return `${provider} embedding rate limit reached (HTTP 429). The embedding quota may be exhausted; retry after it resets or increase the provider quota.`;
+        case "AUTH":
+            return `${provider} embedding credentials were rejected (HTTP ${status}). Check the server's ${provider} API key.`;
+        case "CONFIGURATION":
+            return `${provider} embedding configuration was rejected (HTTP ${status}). Check the embedding model and dimensions.`;
+        case "TIMEOUT":
+            return `${provider} embedding request timed out (HTTP ${status}). Try again shortly.`;
+        case "UNAVAILABLE":
+            return `${provider} embedding service is temporarily unavailable (HTTP ${status}). Try again shortly.`;
+        default:
+            return `${provider} embedding request failed (HTTP ${status}). Check the provider configuration and try again.`;
+    }
+}
+
 const GEMINI_EMBEDDING_PATH = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_EMBEDDING_MODEL)}:batchEmbedContents`;
 const EMBED_BATCH_SIZE = 50;
 const MAX_TEXT_CHARS = 20_000;
@@ -113,25 +197,22 @@ function sanitizeTexts(texts: string[]): string[] {
     );
 }
 
-function summarizeProviderError(body: string): string {
-    const compact = body.replace(/\s+/g, " ").trim();
-    if (!compact) return "no response body";
-    return compact.length > 400 ? `${compact.slice(0, 400)}…` : compact;
-}
-
-function geminiEmbeddingErrorMessage(status: number, body: string): Error {
-    const detail = summarizeProviderError(body);
-    if (status === 429 || /quota|rate limit/i.test(detail)) {
-        return new Error(
-            `Gemini embedding quota or rate limit reached (${status}): ${detail}. Check the Gemini API quota or set EMBEDDING_PROVIDER=openai with a dedicated index.`,
-        );
-    }
-    if (status === 400) {
-        return new Error(
-            `Gemini embedding configuration was rejected (${status}): ${detail}. Verify EMBEDDING_MODEL and EMBEDDING_DIMENSIONS.`,
-        );
-    }
-    return new Error(`Gemini embedding request failed (${status}): ${detail}`);
+function geminiEmbeddingError(
+    response: Response,
+): EmbeddingProviderError {
+    const status = response.status;
+    const retryAfterSeconds = parseRetryAfterSeconds(
+        response.headers.get("retry-after"),
+    );
+    const message = safeEmbeddingFailureMessage("Gemini", status);
+    // A 429 without Retry-After still needs a realistic wait: the provider
+    // quota is usually scoped to a minute-long window.
+    return new EmbeddingProviderError(message, {
+        code: classifyEmbeddingStatus(status),
+        status,
+        retryAfterSeconds:
+            retryAfterSeconds ?? (status === 429 ? 60 : undefined),
+    });
 }
 
 function needsNormalization(): boolean {
@@ -178,10 +259,10 @@ async function embedWithGemini(
         });
 
         if (!response.ok) {
-            throw geminiEmbeddingErrorMessage(
-                response.status,
-                await response.text(),
-            );
+            // Drain the body so the connection can be reused, but never log or
+            // persist it: provider error text can contain account identifiers.
+            await response.text().catch(() => "");
+            throw geminiEmbeddingError(response);
         }
 
         const payload: unknown = await response.json();
@@ -216,11 +297,38 @@ function getOpenAiClient(): OpenAI {
 }
 
 async function embedWithOpenAi(texts: string[]): Promise<EmbedTextsResult> {
-    const response = await getOpenAiClient().embeddings.create({
-        model: EMBEDDING_MODEL,
-        input: sanitizeTexts(texts),
-        dimensions: EMBEDDING_DIMENSIONS,
-    });
+    let response: Awaited<
+        ReturnType<ReturnType<typeof getOpenAiClient>["embeddings"]["create"]>
+    >;
+    try {
+        response = await getOpenAiClient().embeddings.create({
+            model: EMBEDDING_MODEL,
+            input: sanitizeTexts(texts),
+            dimensions: EMBEDDING_DIMENSIONS,
+        });
+    } catch (error) {
+        const status =
+            error &&
+            typeof error === "object" &&
+            typeof (error as { status?: unknown }).status === "number"
+                ? ((error as { status: number }).status)
+                : undefined;
+        if (status !== undefined) {
+            throw new EmbeddingProviderError(
+                safeEmbeddingFailureMessage("OpenAI", status),
+                {
+                    code: classifyEmbeddingStatus(status),
+                    status,
+                    retryAfterSeconds: status === 429 ? 60 : undefined,
+                    cause: error,
+                },
+            );
+        }
+        throw new EmbeddingProviderError(
+            "OpenAI embedding request failed. Check the server's OpenAI configuration and network access.",
+            { code: "PROVIDER", cause: error },
+        );
+    }
 
     const embeddings = response.data
         .sort((a, b) => a.index - b.index)
@@ -255,7 +363,27 @@ export async function embedTextsWithUsage(
             ? await embedWithGemini(texts, taskType)
             : await embedWithOpenAi(texts);
     } catch (error) {
-        throw new Error(`Embedding provider ${identity} failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        if (error instanceof EmbeddingProviderError) {
+            throw new EmbeddingProviderError(
+                `Embedding provider ${identity} failed: ${error.message}`,
+                {
+                    code: error.code,
+                    status: error.status,
+                    retryAfterSeconds: error.retryAfterSeconds,
+                    cause: error,
+                },
+            );
+        }
+        // Non-provider failures (malformed response, dimension mismatch) use
+        // our own text, which is safe to persist. Never echo an unknown object.
+        const detail =
+            error instanceof Error && error.message
+                ? error.message
+                : "unknown embedding error";
+        throw new EmbeddingProviderError(
+            `Embedding provider ${identity} failed: ${detail}`,
+            { code: "PROVIDER", cause: error },
+        );
     }
 }
 

@@ -2,9 +2,10 @@
 
 import React from "react";
 import { formatDistanceToNow } from "date-fns";
-import { RefreshCw, Trash2, ExternalLink } from "lucide-react";
+import { Loader2, RefreshCw, Trash2, ExternalLink } from "lucide-react";
 import { SOURCE_TYPE_LABELS } from "../lib/constants";
-import { canRetrySource, isSourceRefunded } from "../lib/retry-eligibility";
+import { canReimportSource, canRetrySource } from "../lib/retry-eligibility";
+import { describeSourceFailure } from "../lib/source-failure";
 import type { Source } from "../lib/types";
 import { SourceStatusBadge } from "./source-status-badge";
 import { SourceTypeIcon } from "./source-type-icon";
@@ -15,6 +16,9 @@ interface SourceCardProps {
   onSelect?: (source: Source) => void;
   onDelete?: (source: Source) => void;
   onReprocess?: (source: Source) => void;
+  onReimport?: (source: Source) => void;
+  isRetrying?: boolean;
+  isReimporting?: boolean;
   className?: string;
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
@@ -26,6 +30,9 @@ export function SourceCard({
   onSelect,
   onDelete,
   onReprocess,
+  onReimport,
+  isRetrying = false,
+  isReimporting = false,
   className,
   selected,
   onToggleSelect,
@@ -33,14 +40,31 @@ export function SourceCard({
 }: SourceCardProps) {
   const isList = layout === "list";
   const canRetry = canRetrySource(source);
-  const refunded = isSourceRefunded(source);
-  const reimportNotice = refunded && source.status === "FAILED" ? (
-    <span
-      title="This source was refunded. Import it again to be charged and processed."
-      className="rounded-lg border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+  const canReimport = canReimportSource(source);
+  const failure = describeSourceFailure(source);
+  const busy = isRetrying || isReimporting;
+  const reimportButton = canReimport && onReimport ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onReimport(source);
+      }}
+      disabled={busy}
+      title={failure?.message}
+      aria-label={`Re-import ${source.title}`}
+      className="inline-flex items-center gap-1 rounded-lg border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning transition-colors hover:bg-warning/20 disabled:opacity-50 motion-reduce:transition-none"
     >
+      {isReimporting ? (
+        <Loader2
+          className="size-3 motion-safe:animate-spin"
+          aria-hidden="true"
+        />
+      ) : (
+        <RefreshCw className="size-3" aria-hidden="true" />
+      )}
       Re-import
-    </span>
+    </button>
   ) : null;
 
   return (
@@ -103,6 +127,14 @@ export function SourceCard({
                   {formatDistanceToNow(new Date(source.createdAt), {
                     addSuffix: true,
                   })}
+                  {failure && (
+                    <>
+                      <span className="mx-1">·</span>
+                      <span className="text-warning" title={failure.message}>
+                        {failure.shortMessage}
+                      </span>
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -117,14 +149,22 @@ export function SourceCard({
                 <button
                   type="button"
                   onClick={() => onReprocess(source)}
+                  disabled={busy}
                   title="Retry processing"
                   aria-label={`Retry processing ${source.title}`}
-                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-brand-soft hover:text-brand motion-reduce:transition-none"
+                  className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-brand-soft hover:text-brand disabled:opacity-50 motion-reduce:transition-none"
                 >
-                  <RefreshCw className="size-3.5" />
+                  {isRetrying ? (
+                    <Loader2
+                      className="size-3.5 motion-safe:animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                  )}
                 </button>
               ) : (
-                reimportNotice
+                reimportButton
               )}
               {onDelete && (
                 <button
@@ -141,11 +181,18 @@ export function SourceCard({
           )}
         </div>
 
-        {!isList && source.content && (
+        {!isList && failure ? (
+          <p
+            className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground"
+            title={failure.message}
+          >
+            {failure.shortMessage}
+          </p>
+        ) : !isList && source.content ? (
           <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
             {source.content}
           </p>
-        )}
+        ) : null}
 
         {!isList && (
           <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[10px] text-muted-foreground">
@@ -189,14 +236,22 @@ export function SourceCard({
             <button
               type="button"
               onClick={() => onReprocess(source)}
+              disabled={busy}
               title="Retry processing"
               aria-label={`Retry processing ${source.title}`}
-              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-brand-soft hover:text-brand motion-reduce:transition-none"
+              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-brand-soft hover:text-brand disabled:opacity-50 motion-reduce:transition-none"
             >
-              <RefreshCw className="size-3.5" />
+              {isRetrying ? (
+                <Loader2
+                  className="size-3.5 motion-safe:animate-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+              )}
             </button>
           ) : (
-            reimportNotice
+            reimportButton
           )}
           {onDelete && (
             <button

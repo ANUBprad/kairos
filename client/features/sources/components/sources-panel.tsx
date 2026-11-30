@@ -15,7 +15,7 @@ import {
   FileBox,
   Layers,
 } from "lucide-react";
-import { useReprocessSource } from "../hooks/use-sources";
+import { useReimportSource, useReprocessSource } from "../hooks/use-sources";
 
 interface SourcesPanelProps {
   workspaceId?: string;
@@ -50,6 +50,13 @@ export function SourcesPanel({
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
   const reprocessMutation = useReprocessSource(workspaceId ?? "");
+  const reimportMutation = useReimportSource(workspaceId ?? "");
+  const sourceActionError = reprocessMutation.error ?? reimportMutation.error;
+  const hasSourceActionError = Boolean(sourceActionError);
+  const sourceActionMessage =
+    sourceActionError instanceof Error && sourceActionError.message
+      ? sourceActionError.message
+      : "The source action could not be completed. Try again.";
 
   const needle = searchQuery.trim().toLowerCase();
   const filteredSources = needle
@@ -142,6 +149,15 @@ export function SourcesPanel({
         )}
       </div>
 
+      {hasSourceActionError && (
+        <div
+          role="alert"
+          className="mx-2 mt-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1.5 text-[10px] text-destructive"
+        >
+          {sourceActionMessage}
+        </div>
+      )}
+
       {/* Sources list */}
       <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
         {isLoading ? (
@@ -208,6 +224,15 @@ export function SourcesPanel({
               isRetrying={
                 reprocessMutation.isPending &&
                 reprocessMutation.variables === source.id
+              }
+              onReimport={
+                workspaceId
+                  ? (id) => reimportMutation.mutate(id)
+                  : undefined
+              }
+              isReimporting={
+                reimportMutation.isPending &&
+                reimportMutation.variables === source.id
               }
             />
           ))

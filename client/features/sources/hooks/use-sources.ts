@@ -15,6 +15,7 @@ import {
     importNotionSource,
     importGithubSource,
     listSources,
+    reimportSource,
     reprocessSource,
     reprocessSources,
     uploadImageSource,
@@ -255,6 +256,32 @@ export function useReprocessSource(workspaceId: string) {
                 queryKey: sourceKeys(workspaceId).all,
             });
         },
+    });
+}
+
+/**
+ * Re-import is a fresh paid import of the same source row. It invalidates the
+ * detail immediately so the UI leaves the FAILED state after requeue, and also
+ * refreshes usage because another credit is charged.
+ */
+export function useReimportSource(workspaceId: string) {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: (sourceId: string) =>
+            reimportSource(workspaceId, sourceId),
+        onSuccess: (_, sourceId) => {
+            void queryClient.invalidateQueries({
+                queryKey: sourceKeys(workspaceId).detail(sourceId),
+            });
+            void queryClient.invalidateQueries({
+                queryKey: sourceKeys(workspaceId).all,
+            });
+            void queryClient.invalidateQueries({
+                queryKey: ["user-usage"],
+            });
+        },
+        onError: handleSourceLimitError,
     });
 }
 

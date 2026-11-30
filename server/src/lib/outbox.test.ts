@@ -308,6 +308,48 @@ describe("transactional outbox", () => {
         assert.match(job.lastError, /temporary/);
     });
 
+    it("waits for Retry-After on rate-limited providers", async () => {
+        const { db } = fakeStore();
+        setOutboxStoreForTests(db);
+        await insertDurableJob(db as Prisma.TransactionClient, baseInput);
+        await claimDurableJob(baseInput.key);
+        const before = Date.now();
+
+        await releaseDurableJob(
+            baseInput.key,
+            Object.assign(new Error("rate limited"), {
+                code: "RATE_LIMIT",
+                status: 429,
+                retryAfterSeconds: 90,
+            }),
+        );
+
+        const job = await (db as any).durableJob.findUnique({ where: { key: baseInput.key } });
+        assert.equal(job.status, "PENDING");
+        assert.equal(job.attempts, 1);
+        assert.ok(
+            new Date(job.availableAt).getTime() >= before + 90_000,
+            "a 429 must not be retried in sub-second intervals",
+        );
+    });
+
+    it("terminates permanent provider errors on the first release", async () => {
+        for (const failure of [
+            Object.assign(new Error("bad credentials"), { code: "AUTH", status: 401 }),
+            Object.assign(new Error("bad model"), { status: 400 }),
+            Object.assign(new Error("bad request"), { status: 422 }),
+        ]) {
+            const { db, jobs } = fakeStore();
+            setOutboxStoreForTests(db);
+            await insertDurableJob(db as Prisma.TransactionClient, baseInput);
+            await claimDurableJob(baseInput.key);
+
+            assert.equal(await releaseDurableJob(baseInput.key, failure), "DEAD");
+            assert.equal(jobs.get(baseInput.key)?.status, "DEAD");
+            assert.equal(jobs.get(baseInput.key)?.attempts, 1);
+        }
+    });
+
     it("marks a maxed-out job DEAD and compensates with one refund", async () => {
         const { db, jobs, ledger, artifacts } = fakeStore({
             charge: { id: "charge-a1", userId: "u1", amount: -10, type: "ARTIFACT_GENERATE" },

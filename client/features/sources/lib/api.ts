@@ -186,6 +186,13 @@ export function reprocessSource(workspaceId: string, sourceId: string) {
     );
 }
 
+export function reimportSource(workspaceId: string, sourceId: string) {
+    return apiFetch<{ reprocessed: boolean; reimported: boolean }>(
+        `/api/workspaces/${workspaceId}/sources/${sourceId}/reimport`,
+        { method: "POST" },
+    );
+}
+
 export function importWebSearchSource(
     workspaceId: string,
     input: { title: string; content: string; url: string },

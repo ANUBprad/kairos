@@ -135,13 +135,16 @@ function makeDb(state: State) {
         },
     };
 
+    const creditUser = () => ({
+        id: "u1",
+        credits: 10,
+        dailyCredits: 10,
+        dailyCreditDay: new Date().toISOString().slice(0, 10),
+    });
     const user = {
-        findUniqueOrThrow: async () => ({
-            id: "u1",
-            credits: 10,
-            dailyCredits: 10,
-            dailyCreditDay: new Date().toISOString().slice(0, 10),
-        }),
+        findUnique: async () => creditUser(),
+        findUniqueOrThrow: async () => creditUser(),
+        updateMany: async () => ({ count: 1 }),
         update: async () => ({}),
     };
 
@@ -173,6 +176,7 @@ const {
 const {
     applySourceRetryState,
     getSourceForWorkspace,
+    reimportWebsiteSourceForWorkspace,
     reprocessSourceForWorkspace,
 } = await import("./source.services.js");
 
@@ -182,6 +186,8 @@ function seed(options: {
     refunded?: boolean;
     type?: string;
     charged?: boolean;
+    url?: string;
+    metadata?: Row;
 } = {}) {
     state.sources.clear();
     state.jobs.clear();
@@ -193,13 +199,16 @@ function seed(options: {
         type: options.type ?? "YOUTUBE",
         title: "Test source",
         content: "source text",
-        url: "https://example.com/article",
+        url: options.url ?? "https://example.com/article",
         status: options.status ?? "FAILED",
-        metadata: { processingError: "429 You have no credits remaining" },
+        metadata: {
+            processingError: "429 You have no credits remaining",
+            ...(options.metadata ?? {}),
+        },
         createdAt: new Date(),
         updatedAt: new Date(),
     });
-    if (options.charged) {
+    if (options.charged || options.refunded) {
         state.ledger.push({
             id: "charge-s1",
             idempotencyKey: "source-charge:s1",
@@ -215,14 +224,29 @@ function seed(options: {
     state.jobs.set("source.process:s1", {
         key: "source.process:s1",
         type: "source.process",
-        payload: { sourceId: "s1", workspaceId: "w1" },
+        payload: {
+            sourceId: "s1",
+            workspaceId: "w1",
+            chargeIdempotencyKey: "source-charge:s1",
+            refundIdempotencyKey: "source-refund:s1",
+        },
         status: options.jobStatus ?? "DEAD",
         attempts: 5,
         maxAttempts: 5,
         availableAt: new Date(),
     });
     if (options.refunded) {
-        state.ledger.push({ id: "refund-1", idempotencyKey: "source-refund:s1" });
+        state.ledger.push({
+            id: "refund-1",
+            idempotencyKey: "source-refund:s1",
+            userId: "u1",
+            amount: 1,
+            type: "REFUND",
+            bucket: "DAILY",
+            dailyAmount: 1,
+            paidAmount: 0,
+            metadata: { originalChargeId: "charge-s1" },
+        });
     }
 }
 
@@ -391,17 +415,240 @@ describe("source retry lifecycle", () => {
     });
 });
 
-describe("embedding failure reporting", () => {
-    it("keeps provider billing detail while naming the failed stage", () => {
-        const message = describeEmbeddingFailure(
-            new Error(
-                "429 You have no credits remaining. Add credits to continue using the API.",
-            ),
+describe("source re-import lifecycle", () => {
+    const websiteUrl = "https://en.wikipedia.org/wiki/Narendra_Modi";
+
+    function reimportDeps(overrides: Row = {}) {
+        return {
+            getWorkspace: async () => ({}),
+            scrape: async () => ({
+                markdown: "Article text ".repeat(20),
+                title: "Narendra Modi - Wikipedia",
+                sourceUrl: websiteUrl,
+            }),
+            assertSafeUrl: async (url: string) => new URL(url),
+            dispatch: async () => true,
+            ...overrides,
+        } as any;
+    }
+
+    it("reuses the source row and charges with fresh idempotency keys", async () => {
+        seed({
+            type: "WEBSITE",
+            charged: true,
+            refunded: true,
+            url: websiteUrl,
+            metadata: {
+                websiteIdentity: websiteUrl,
+                importedFrom: websiteUrl,
+            },
+        });
+        const dispatched: string[] = [];
+        const longMarkdown = "Long wikipedia text.".repeat(50_000);
+
+        const result = await reimportWebsiteSourceForWorkspace(
+            "w1",
+            "s1",
+            "u1",
+            reimportDeps({
+                scrape: async (url: string) => {
+                    assert.equal(url, websiteUrl);
+                    return {
+                        markdown: longMarkdown,
+                        title: "Narendra Modi - Wikipedia",
+                        sourceUrl: websiteUrl,
+                    };
+                },
+                dispatch: async (key: string) => {
+                    dispatched.push(key);
+                    return true;
+                },
+            }),
         );
 
+        assert.deepEqual(result, { reprocessed: true, reimported: true });
+        assert.equal(state.sources.size, 1);
+        const source = state.sources.get("s1")!;
+        assert.equal(source.status, "PENDING");
+        assert.equal(source.content.length, longMarkdown.length);
         assert.match(
-            message,
-            /Embedding provider failed while indexing source: 429 You have no credits remaining/,
+            source.metadata.chargeIdempotencyKey,
+            /^source-charge:s1:reimport:/,
         );
+        assert.match(
+            source.metadata.refundIdempotencyKey,
+            /^source-refund:s1:reimport:/,
+        );
+        assert.equal(source.metadata.processingError, undefined);
+        assert.equal(source.metadata.refunded, undefined);
+        assert.equal(state.jobs.get("source.process:s1")?.status, "PENDING");
+        assert.equal(
+            state.jobs.get("source.process:s1")?.payload.chargeIdempotencyKey,
+            source.metadata.chargeIdempotencyKey,
+        );
+        assert.deepEqual(dispatched, ["source.process:s1"]);
+
+        const charges = state.ledger.filter(
+            (row) => row.type === "SOURCE_UPLOAD" && row.amount < 0,
+        );
+        assert.equal(charges.length, 2);
+        assert.notEqual(charges[0]?.idempotencyKey, charges[1]?.idempotencyKey);
+    });
+
+    it("does not charge or scrape twice for a concurrent re-import", async () => {
+        seed({
+            type: "WEBSITE",
+            charged: true,
+            refunded: true,
+            url: websiteUrl,
+            metadata: { websiteIdentity: websiteUrl, importedFrom: websiteUrl },
+        });
+        let scrapeCalls = 0;
+        let dispatchCalls = 0;
+        const deps = reimportDeps({
+            scrape: async () => {
+                scrapeCalls += 1;
+                return {
+                    markdown: "Article text",
+                    sourceUrl: websiteUrl,
+                };
+            },
+            dispatch: async () => {
+                dispatchCalls += 1;
+                return true;
+            },
+        });
+
+        await reimportWebsiteSourceForWorkspace("w1", "s1", "u1", deps);
+        await assert.rejects(
+            () => reimportWebsiteSourceForWorkspace("w1", "s1", "u1", deps),
+            /already being processed/,
+        );
+
+        assert.equal(scrapeCalls, 1);
+        assert.equal(dispatchCalls, 1);
+        assert.equal(
+            state.ledger.filter(
+                (row) => row.type === "SOURCE_UPLOAD" && row.amount < 0,
+            ).length,
+            2,
+        );
+    });
+
+    it("does not charge when the fresh scrape fails", async () => {
+        seed({
+            type: "WEBSITE",
+            charged: true,
+            refunded: true,
+            url: websiteUrl,
+            metadata: { websiteIdentity: websiteUrl, importedFrom: websiteUrl },
+        });
+        let dispatchCalls = 0;
+
+        await assert.rejects(
+            () =>
+                reimportWebsiteSourceForWorkspace(
+                    "w1",
+                    "s1",
+                    "u1",
+                    reimportDeps({
+                        scrape: async () => {
+                            throw new Error("scrape provider failed");
+                        },
+                        dispatch: async () => {
+                            dispatchCalls += 1;
+                            return true;
+                        },
+                    }),
+                ),
+            /scrape provider failed/,
+        );
+
+        assert.equal(
+            state.ledger.filter(
+                (row) => row.type === "SOURCE_UPLOAD" && row.amount < 0,
+            ).length,
+            1,
+        );
+        assert.equal(dispatchCalls, 0);
+        assert.equal(state.sources.get("s1")?.status, "FAILED");
+    });
+
+    it("refunds the fresh charge when the re-import cannot be queued", async () => {
+        seed({
+            type: "WEBSITE",
+            charged: true,
+            refunded: true,
+            jobStatus: "DELIVERED",
+            url: websiteUrl,
+            metadata: { websiteIdentity: websiteUrl, importedFrom: websiteUrl },
+        });
+        let dispatchCalls = 0;
+
+        await assert.rejects(
+            () =>
+                reimportWebsiteSourceForWorkspace(
+                    "w1",
+                    "s1",
+                    "u1",
+                    reimportDeps({
+                        dispatch: async () => {
+                            dispatchCalls += 1;
+                            return true;
+                        },
+                    }),
+                ),
+            /could not be queued/,
+        );
+
+        const charges = state.ledger.filter(
+            (row) => row.type === "SOURCE_UPLOAD" && row.amount < 0,
+        );
+        const refunds = state.ledger.filter((row) => row.type === "REFUND");
+        assert.equal(charges.length, 2);
+        assert.equal(refunds.length, 2);
+        assert.equal(dispatchCalls, 0);
+        assert.equal(state.sources.get("s1")?.status, "FAILED");
+        assert.equal(
+            state.sources.get("s1")?.metadata.processingErrorCode,
+            "QUEUE_FAILED",
+        );
+    });
+
+    it("blocks the ordinary retry for permanent provider failures", async () => {
+        seed({
+            metadata: {
+                processingErrorCode: "AUTH",
+                processingError: "Embedding credentials were rejected",
+            },
+        });
+        let dispatchCalls = 0;
+        const source = await getSourceForWorkspace("w1", "s1", "u1");
+        assert.equal(source.canReprocess, false);
+
+        await assert.rejects(
+            () =>
+                reprocessSourceForWorkspace("w1", "s1", "u1", async () => {
+                    dispatchCalls += 1;
+                    return true;
+                }),
+            /credentials/i,
+        );
+        assert.equal(dispatchCalls, 0);
+    });
+});
+
+describe("embedding failure reporting", () => {
+    it("never reflects provider billing detail", () => {
+        const message = describeEmbeddingFailure(
+            Object.assign(new Error("secret-billing-project-detail"), {
+                code: "RATE_LIMIT",
+                status: 429,
+                retryAfterSeconds: 60,
+            }),
+        );
+
+        assert.match(message, /rate limit/i);
+        assert.equal(message.includes("secret-billing-project-detail"), false);
     });
 });

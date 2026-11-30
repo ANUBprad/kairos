@@ -10,6 +10,7 @@ import {
     importWebSearch,
     importYoutube,
     listSources,
+    reimportSource,
     reprocessSource,
     reprocessSources,
     uploadImage,
@@ -48,6 +49,7 @@ sourceRoutes.post("/import/github", asyncHandler(importGithub));
 
 sourceRoutes.post("/reprocess", asyncHandler(reprocessSources));
 sourceRoutes.post("/:sourceId/reprocess", asyncHandler(reprocessSource));
+sourceRoutes.post("/:sourceId/reimport", asyncHandler(reimportSource));
 sourceRoutes.get("/:sourceId/chunks", asyncHandler(getSourceChunks));
 sourceRoutes.get("/", asyncHandler(listSources));
 sourceRoutes.post("/", asyncHandler(createSource));

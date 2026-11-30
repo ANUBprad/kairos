@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+    classifyEmbeddingStatus,
     embeddingIdentity,
     parseEmbeddingVector,
     parseGeminiEmbeddingResponse,
+    parseRetryAfterSeconds,
+    safeEmbeddingFailureMessage,
 } from "./embeddings.js";
 
 describe("embedding helpers", () => {
@@ -69,5 +72,40 @@ describe("embedding helpers", () => {
             () => parseGeminiEmbeddingResponse({}, 2, false),
             /did not include embeddings/,
         );
+    });
+
+    it("classifies provider statuses without using response bodies", () => {
+        assert.equal(classifyEmbeddingStatus(429), "RATE_LIMIT");
+        assert.equal(classifyEmbeddingStatus(401), "AUTH");
+        assert.equal(classifyEmbeddingStatus(403), "AUTH");
+        assert.equal(classifyEmbeddingStatus(400), "CONFIGURATION");
+        assert.equal(classifyEmbeddingStatus(422), "CONFIGURATION");
+        assert.equal(classifyEmbeddingStatus(408), "TIMEOUT");
+        assert.equal(classifyEmbeddingStatus(503), "UNAVAILABLE");
+    });
+
+    it("returns safe, actionable messages for provider failures", () => {
+        const cases: Array<[number, RegExp]> = [
+            [429, /rate limit/i],
+            [401, /credentials/i],
+            [403, /credentials/i],
+            [400, /configuration/i],
+            [422, /configuration/i],
+            [408, /timed out/i],
+            [503, /temporarily unavailable/i],
+        ];
+        for (const [status, pattern] of cases) {
+            const message = safeEmbeddingFailureMessage("Gemini", status);
+            assert.match(message, pattern);
+            assert.equal(message.includes("quota-project"), false);
+            assert.equal(message.includes("sk-"), false);
+        }
+    });
+
+    it("parses only safe Retry-After hints", () => {
+        assert.equal(parseRetryAfterSeconds("42"), 42);
+        assert.equal(parseRetryAfterSeconds(" 7 "), 7);
+        assert.equal(parseRetryAfterSeconds("0"), undefined);
+        assert.equal(parseRetryAfterSeconds("body-with-secret"), undefined);
     });
 });

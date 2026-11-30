@@ -1,8 +1,9 @@
+import { isPermanentSourceFailure } from "./source-failure";
 import type { Source } from "./types";
 
 type RetryEligibleSource = Pick<
     Source,
-    "status" | "metadata" | "refunded" | "canReprocess"
+    "status" | "type" | "metadata" | "refunded" | "canReprocess"
 >;
 
 /** The source ledger is the server's source of truth; metadata is a fallback. */
@@ -21,5 +22,18 @@ export function isSourceRefunded(source: RetryEligibleSource): boolean {
  */
 export function canRetrySource(source: RetryEligibleSource): boolean {
     if (source.status !== "FAILED" || isSourceRefunded(source)) return false;
+    if (isPermanentSourceFailure(source)) return false;
     return source.canReprocess !== false;
+}
+
+/**
+ * Re-import replaces a refunded source's charge. It is always a fresh paid
+ * action, never the same operation as Retry.
+ */
+export function canReimportSource(source: RetryEligibleSource): boolean {
+    return (
+        source.status === "FAILED" &&
+        source.type === "WEBSITE" &&
+        isSourceRefunded(source)
+    );
 }

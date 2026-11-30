@@ -7,7 +7,11 @@ import {
     chunkTimestampedTranscript,
     type TranscriptChunkSegment,
 } from "../lib/chunking.js";
-import { embedTexts, embeddingMetadata } from "../lib/embeddings.js";
+import {
+    embedTexts,
+    embeddingMetadata,
+} from "../lib/embeddings.js";
+import { sourceChargeKeys } from "../lib/sources/charge-keys.js";
 import { extractTextFromCloudinaryImage } from "../lib/sources/image-ocr.js";
 import { extractPdfFromCloudinary } from "../lib/sources/pdf.js";
 import {
@@ -40,14 +44,142 @@ import {
     type DurableJobLeaseContext,
 } from "../lib/outbox.js";
 import { refundChargeInTransaction } from "./credit.services.js";
+import { AppError } from "../types/app-error.js";
 
-/** Keeps provider billing/rate-limit detail while naming the failed stage. */
+/** Safe failure shape that carries retry policy to the durable job. */
+export class SourceProcessingError extends Error {
+    readonly code?: string;
+    readonly status?: number;
+    readonly retryAfterSeconds?: number;
+
+    constructor(
+        message: string,
+        options: {
+            code?: string;
+            status?: number;
+            retryAfterSeconds?: number;
+            cause?: unknown;
+        } = {},
+    ) {
+        super(message, options.cause ? { cause: options.cause } : undefined);
+        this.name = "SourceProcessingError";
+        this.code = options.code;
+        this.status = options.status;
+        this.retryAfterSeconds = options.retryAfterSeconds;
+    }
+}
+
+function errorRecord(error: unknown): Record<string, unknown> {
+    return error && typeof error === "object"
+        ? (error as Record<string, unknown>)
+        : {};
+}
+
+/** Reads only stable enum-like fields, never provider response text. */
+export function sourceFailureCode(error: unknown): string | undefined {
+    const record = errorRecord(error);
+    const code = record.code;
+    if (typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(code)) {
+        return code;
+    }
+    const status = record.status ?? record.statusCode;
+    if (typeof status === "number") {
+        if (status === 429) return "RATE_LIMIT";
+        if (status === 401 || status === 403) return "AUTH";
+        if (status === 400 || status === 404 || status === 422) {
+            return "CONFIGURATION";
+        }
+        if (status === 408 || status === 504) return "TIMEOUT";
+        if (status >= 500) return "UNAVAILABLE";
+    }
+    return undefined;
+}
+
+/**
+ * Maps a structured failure to a provider-agnostic explanation. Unknown error
+ * text is deliberately discarded: only codes/status fields classify the
+ * failure, so provider response bodies can never reach source metadata or UI.
+ */
+export function safeFailureMessage(error: unknown): string {
+    switch (sourceFailureCode(error)) {
+        case "RATE_LIMIT":
+            return "The embedding provider's rate limit was reached while indexing this source. Retry after the quota resets or increase the provider quota.";
+        case "AUTH":
+            return "The embedding provider rejected the server credentials. Check the provider API key; retrying will not help.";
+        case "CONFIGURATION":
+            return "The embedding provider rejected its configuration. Check the embedding model and dimensions; retrying will not help.";
+        case "TIMEOUT":
+            return "The embedding provider timed out while indexing this source. Try again shortly.";
+        case "UNAVAILABLE":
+            return "The embedding provider is temporarily unavailable. Try again shortly.";
+        case "VECTOR_INDEX_FAILED":
+            return "The vector database could not store this source's embeddings. Check the index configuration and try again.";
+        case "EXTRACTION_FAILED":
+            return "The source text could not be extracted. Check the original file or URL and try again.";
+        case "EMPTY_CONTENT":
+            return "This source has no readable text to index. Check the original file or URL.";
+        case "QUEUE_FAILED":
+            return "This source could not be queued for processing. Try again.";
+        default:
+            return "Source processing stopped before this source was ready for grounded answers. Check the source and try again.";
+    }
+}
+
+/** Kept for the retry tests and worker metadata; never includes provider text. */
 export function describeEmbeddingFailure(error: unknown): string {
-    const detail =
-        error instanceof Error && error.message
-            ? error.message
-            : "the provider returned no error detail";
-    return `Embedding provider failed while indexing source: ${detail}`;
+    return safeFailureMessage(error);
+}
+
+/** Wraps a provider failure without copying any untrusted response body. */
+export function embeddingSourceError(error: unknown): SourceProcessingError {
+    const record = errorRecord(error);
+    const status =
+        typeof record.status === "number" ? record.status : undefined;
+    const retryAfterSeconds =
+        typeof record.retryAfterSeconds === "number" &&
+        Number.isFinite(record.retryAfterSeconds) &&
+        record.retryAfterSeconds > 0
+            ? record.retryAfterSeconds
+            : undefined;
+    return new SourceProcessingError(safeFailureMessage(error), {
+        code: sourceFailureCode(error) ?? "PROVIDER",
+        status,
+        retryAfterSeconds,
+        cause: error,
+    });
+}
+
+/** Wraps vector-store failures with the same no-provider-text guarantee. */
+function vectorIndexError(error: unknown): SourceProcessingError {
+    const record = errorRecord(error);
+    const status =
+        typeof record.status === "number" ? record.status : undefined;
+    const retryAfterSeconds =
+        typeof record.retryAfterSeconds === "number" &&
+        Number.isFinite(record.retryAfterSeconds) &&
+        record.retryAfterSeconds > 0
+            ? record.retryAfterSeconds
+            : undefined;
+    return new SourceProcessingError(
+        "The vector database could not store this source's embeddings. Check the index configuration and try again.",
+        {
+            code: "VECTOR_INDEX_FAILED",
+            status,
+            retryAfterSeconds,
+            cause: error,
+        },
+    );
+}
+
+/** Wraps extraction failures without reflecting parser/provider response text. */
+function extractionSourceError(error: unknown): SourceProcessingError {
+    if (error instanceof SourceProcessingError || error instanceof AppError) {
+        return error as SourceProcessingError;
+    }
+    return new SourceProcessingError(
+        "The source text could not be extracted. Check the original file or URL and try again.",
+        { code: "EXTRACTION_FAILED", cause: error },
+    );
 }
 
 export type SourceMetadata = {
@@ -68,7 +200,10 @@ export type SourceMetadata = {
     captionSource?: string;
     transcriptSegments?: TranscriptChunkSegment[];
     processingError?: string;
+    processingErrorCode?: string;
     processingStage?: SourceProcessingStage;
+    chargeIdempotencyKey?: string;
+    refundIdempotencyKey?: string;
     chunkCount?: number;
     pageCount?: number;
     indexedAt?: string;
@@ -245,8 +380,13 @@ export async function markSourceFailed(
     lease?: DurableJobLeaseContext,
 ) {
     await assertLease(lease);
+    // AppError/SourceProcessingError messages are written by our own code. Any
+    // other error (including a provider client error) is classified but never
+    // copied verbatim.
     const message =
-        error instanceof Error ? error.message : "Source processing failed";
+        error instanceof SourceProcessingError || error instanceof AppError
+            ? error.message
+            : safeFailureMessage(error);
 
     const metadata =
         existingMetadata &&
@@ -254,6 +394,8 @@ export async function markSourceFailed(
             !Array.isArray(existingMetadata)
             ? (existingMetadata as SourceMetadata)
             : {};
+    const failureCode = sourceFailureCode(error);
+    const chargeKeys = sourceChargeKeys(sourceId, metadata);
 
     // Retryable worker failures keep their charge. Only a terminal outbox job
     // (or a legacy source with no job) may compensate.
@@ -269,6 +411,7 @@ export async function markSourceFailed(
                 metadata: {
                     ...withProcessingStage(metadata, "failed"),
                     processingError: message,
+                    ...(failureCode ? { processingErrorCode: failureCode } : {}),
                 } as Prisma.InputJsonValue,
             },
         });
@@ -289,8 +432,8 @@ export async function markSourceFailed(
         });
         if (workspace?.userId) {
             await refundChargeInTransaction(tx, {
-                chargeIdempotencyKey: `source-charge:${sourceId}`,
-                refundIdempotencyKey: `source-refund:${sourceId}`,
+                chargeIdempotencyKey: chargeKeys.chargeIdempotencyKey,
+                refundIdempotencyKey: chargeKeys.refundIdempotencyKey,
                 expectedUserId: workspace.userId,
                 reason: message,
             });
@@ -320,7 +463,12 @@ export async function extractSourceContent(
     }
 
     await markSourceProcessingStage(sourceId, "extracting", lease);
-    const extracted = await extractSourceText(source);
+    let extracted: Awaited<ReturnType<typeof extractSourceText>>;
+    try {
+        extracted = await extractSourceText(source);
+    } catch (error) {
+        throw extractionSourceError(error);
+    }
     const metadata =
         source.metadata &&
             typeof source.metadata === "object" &&
@@ -523,7 +671,11 @@ export async function embedAndIndexSource(
 
     await assertLease(lease);
     await markStage(source.id, "indexing");
-    await deleteVectors(source.workspaceId, source.id);
+    try {
+        await deleteVectors(source.workspaceId, source.id);
+    } catch (error) {
+        throw vectorIndexError(error);
+    }
 
     // Bounded provider batch: only one batch of embeddings and Pinecone
     // records is resident at a time, so long pages cannot grow memory without
@@ -538,7 +690,7 @@ export async function embedAndIndexSource(
         try {
             embeddings = await embedBatch(batch.map((chunk) => chunk.content));
         } catch (error) {
-            throw new Error(describeEmbeddingFailure(error), { cause: error });
+            throw embeddingSourceError(error);
         }
         if (embeddings.length !== batch.length) {
             throw new Error(
@@ -596,7 +748,11 @@ export async function embedAndIndexSource(
         }
 
         await assertLease(lease);
-        await upsertBatch(source.workspaceId, records);
+        try {
+            await upsertBatch(source.workspaceId, records);
+        } catch (error) {
+            throw vectorIndexError(error);
+        }
         indexedChunks += batch.length;
     }
 

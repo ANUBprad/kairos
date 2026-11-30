@@ -124,7 +124,17 @@ describe("long-source indexing", () => {
 
         await assert.rejects(
             () => embedAndIndexSource(source, makeChunks(125), undefined, deps),
-            /provider failed on batch 2/,
+            (error: unknown) => {
+                assert.match(
+                    (error as Error).message,
+                    /embedding provider|processing stopped/i,
+                );
+                assert.equal(
+                    (error as Error).message.includes("provider failed on batch 2"),
+                    false,
+                );
+                return true;
+            },
         );
         assert.equal(embedCalls, 2);
         assert.equal(upsertCalls, 1);
@@ -150,7 +160,14 @@ describe("long-source indexing", () => {
 
         await assert.rejects(
             () => embedAndIndexSource(source, makeChunks(125), undefined, deps),
-            /pinecone failed on batch 2/,
+            (error: unknown) => {
+                assert.match((error as Error).message, /vector database/i);
+                assert.equal(
+                    (error as Error).message.includes("pinecone failed on batch 2"),
+                    false,
+                );
+                return true;
+            },
         );
         assert.equal(upsertCalls, 2);
         assert.equal(readyCalls, 0);

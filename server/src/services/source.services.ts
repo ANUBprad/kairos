@@ -21,6 +21,10 @@ import {
 } from "../lib/sources/pdf.js";
 import { assertSafePublicHttpUrl } from "../lib/safe-fetch.js";
 import {
+    reimportChargeKeys,
+    sourceChargeKeys,
+} from "../lib/sources/charge-keys.js";
+import {
     normalizeSourceProcessingStage,
     withProcessingStage,
     type SourceProcessingStage,
@@ -55,6 +59,7 @@ import { getWorkspaceByIdForUser } from "./workspace.services.js";
 import {
     CREDIT_COSTS,
     debitCreditsInTransaction,
+    refundCreditCharge,
 } from "./credit.services.js";
 import {
     assertCanCreateSource,
@@ -258,12 +263,34 @@ export async function createAndProcessSource(
     return source;
 }
 
-const SOURCE_REFUND_KEY_PREFIX = "source-refund:";
-
 export type SourceRetryState = {
     refunded: boolean;
     canReprocess: boolean;
 };
+
+/**
+ * Mirrors the client's safe classification. Only stable codes and short
+ * category signals are read; raw provider text is never returned to callers.
+ */
+export function permanentSourceFailureReason(metadata: unknown): string | null {
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+        return null;
+    }
+    const record = metadata as Record<string, unknown>;
+    const explicit = record.processingErrorCode;
+    if (explicit === "AUTH" || explicit === "CONFIGURATION") return explicit;
+    const raw =
+        typeof record.processingError === "string"
+            ? record.processingError.toLowerCase()
+            : "";
+    if (!raw) return null;
+    if (/429|quota|rate.?limit/.test(raw)) return null;
+    if (/401|403|unauthor|credentials|api.?key/.test(raw)) return "AUTH";
+    if (/400|422|configuration|dimensions?/.test(raw)) {
+        return "CONFIGURATION";
+    }
+    return null;
+}
 
 /** API-only state derived from durable data and worker-reported metadata. */
 export type SourceApiState = SourceRetryState & {
@@ -296,6 +323,7 @@ export function applySourceRetryState<T extends SourceRecord>(
             ),
             canReprocess:
                 !refunded &&
+                !permanentSourceFailureReason(metadata) &&
                 source.status !== "PROCESSING" &&
                 source.status !== "READY",
         };
@@ -307,25 +335,29 @@ async function decorateSourcesWithRetryState(
 ): Promise<SourceWithRetryState[]> {
     if (sources.length === 0) return [];
 
+    // A source may have been re-imported after a refund; only the refund for
+    // its *current* charge makes it refunded. Old refund rows stay in the
+    // ledger for audit but must not block the new paid attempt.
+    const refundKeyToSourceId = new Map(
+        sources.map((source) => [
+            sourceChargeKeys(source.id, source.metadata).refundIdempotencyKey,
+            source.id,
+        ]),
+    );
     const refunds = await prisma.creditTransaction.findMany({
         where: {
-            idempotencyKey: {
-                in: sources.map(
-                    (source) => `${SOURCE_REFUND_KEY_PREFIX}${source.id}`,
-                ),
-            },
+            idempotencyKey: { in: [...refundKeyToSourceId.keys()] },
         },
         select: { idempotencyKey: true },
     });
     const refundedIds = new Set(
-        refunds
-            .map((row) => row.idempotencyKey)
-            .filter(
-                (key): key is string =>
-                    typeof key === "string" &&
-                    key.startsWith(SOURCE_REFUND_KEY_PREFIX),
-            )
-            .map((key) => key.slice(SOURCE_REFUND_KEY_PREFIX.length)),
+        refunds.flatMap((row) => {
+            const sourceId =
+                typeof row.idempotencyKey === "string"
+                    ? refundKeyToSourceId.get(row.idempotencyKey)
+                    : undefined;
+            return sourceId ? [sourceId] : [];
+        }),
     );
 
     return applySourceRetryState(sources, refundedIds);
@@ -335,11 +367,13 @@ async function decorateSourcesWithRetryState(
  * A source whose terminal failure was refunded must be imported again so a new
  * charge is recorded. Reusing its original charge key would be free work.
  */
-async function wasSourceRefunded(sourceId: string): Promise<boolean> {
+async function wasSourceRefunded(
+    sourceId: string,
+    metadata: unknown,
+): Promise<boolean> {
+    const { refundIdempotencyKey } = sourceChargeKeys(sourceId, metadata);
     const refund = await prisma.creditTransaction.findUnique({
-        where: {
-            idempotencyKey: `${SOURCE_REFUND_KEY_PREFIX}${sourceId}`,
-        },
+        where: { idempotencyKey: refundIdempotencyKey },
         select: { id: true },
     });
     return refund !== null;
@@ -354,6 +388,7 @@ async function requeueSourceProcessing(
     source: SourceRecord,
 ): Promise<string | null> {
     const jobKey = `source.process:${source.id}`;
+    const keys = sourceChargeKeys(source.id, source.metadata);
     const requeued = await requeueDurableJob(jobKey, {
         key: jobKey,
         type: "source.process",
@@ -362,7 +397,7 @@ async function requeueSourceProcessing(
             workspaceId: source.workspaceId,
             title: source.title,
             sourceType: source.type,
-            chargeIdempotencyKey: `source-charge:${source.id}`,
+            ...keys,
         },
     });
     return requeued ? jobKey : null;
@@ -606,6 +641,195 @@ export async function importWebsiteSource(
         },
         userId,
     );
+}
+
+export interface WebsiteReimportDeps {
+    getWorkspace?: typeof getWorkspaceByIdForUser;
+    scrape?: typeof scrapeWebsite;
+    assertSafeUrl?: typeof assertSafePublicHttpUrl;
+    dispatch?: JobDispatcher;
+}
+
+/**
+ * Fresh paid import of a refunded, terminally failed website source.
+ *
+ * The source row is reused so the library never gains a duplicate, but the
+ * debit gets its own idempotency keys. The refunded original charge is never
+ * replayed: a successful re-import is genuinely charged once, and a later
+ * terminal failure refunds only that new charge.
+ */
+export async function reimportWebsiteSourceForWorkspace(
+    workspaceId: string,
+    sourceId: string,
+    userId: string,
+    deps: WebsiteReimportDeps = {},
+) {
+    const getWorkspace = deps.getWorkspace ?? getWorkspaceByIdForUser;
+    await getWorkspace(workspaceId, userId);
+
+    const source = await getSourceForWorkspace(workspaceId, sourceId, userId);
+    if (source.status !== "FAILED") {
+        throw new ValidationError(
+            source.status === "PENDING" || source.status === "PROCESSING"
+                ? "This source is already being processed."
+                : "Only a failed source can be re-imported.",
+        );
+    }
+    if (!source.refunded) {
+        throw new ValidationError(
+            "This source was not refunded. Use Retry to process it again without another charge.",
+        );
+    }
+    if (source.type !== "WEBSITE") {
+        throw new ValidationError(
+            "Automatic re-import is only available for website sources. Add a new upload for this source type.",
+        );
+    }
+
+    const priorMetadata =
+        source.metadata && typeof source.metadata === "object"
+            ? (source.metadata as Record<string, unknown>)
+            : {};
+    const candidateUrl =
+        source.url ??
+        (typeof priorMetadata.importedFrom === "string"
+            ? priorMetadata.importedFrom
+            : undefined) ??
+        (typeof priorMetadata.websiteIdentity === "string"
+            ? priorMetadata.websiteIdentity
+            : undefined);
+    const identity = candidateUrl ? normalizeWebsiteUrl(candidateUrl) : null;
+    if (!identity) {
+        throw new ValidationError(
+            "This source has no valid public URL to re-import. Delete it and add the website again.",
+        );
+    }
+
+    const scrape = deps.scrape ?? scrapeWebsite;
+    const assertSafeUrl = deps.assertSafeUrl ?? assertSafePublicHttpUrl;
+    // Scrape before charging: a provider failure must not debit the user.
+    const scraped = await scrape(identity);
+    const content =
+        typeof scraped?.markdown === "string" ? scraped.markdown.trim() : "";
+    if (!content) {
+        throw new ValidationError(
+            "This page has no readable text to import. It may require JavaScript or block automated access.",
+        );
+    }
+
+    let sourceUrl = identity;
+    if (typeof scraped?.sourceUrl === "string" && scraped.sourceUrl.trim()) {
+        sourceUrl = (
+            await assertSafeUrl(scraped.sourceUrl.trim())
+        ).toString();
+    }
+    const faviconUrl = buildFaviconUrl(sourceUrl);
+    const keys = reimportChargeKeys(sourceId, randomUUID());
+    const metadata: Record<string, unknown> = {
+        ...priorMetadata,
+        importedFrom: sourceUrl,
+        websiteIdentity: identity,
+        chunkVersion:
+            typeof priorMetadata.chunkVersion === "number"
+                ? priorMetadata.chunkVersion + 1
+                : 1,
+        ...keys,
+    };
+    delete metadata.processingError;
+    delete metadata.processingErrorCode;
+    delete metadata.refunded;
+    delete metadata.refundedAt;
+    if (faviconUrl) metadata.faviconUrl = faviconUrl;
+
+    const title = (
+        (typeof scraped?.title === "string" && scraped.title.trim()) ||
+        source.title ||
+        identity
+    ).slice(0, WEBSITE_MAX_TITLE_CHARS);
+
+    // Claim the source and charge in one transaction. A concurrent re-import
+    // loses the FAILED -> PENDING compare-and-swap and is charged nothing.
+    const claimed = await prisma.$transaction(async (tx) => {
+        const changed = await tx.source.updateMany({
+            where: { id: sourceId, status: "FAILED" as const },
+            data: {
+                status: "PENDING" as const,
+                title,
+                content,
+                url: sourceUrl,
+                metadata: withProcessingStage(
+                    metadata,
+                    "queued",
+                ) as Prisma.InputJsonValue,
+            },
+        });
+        if (changed.count !== 1) return false;
+
+        await debitCreditsInTransaction(tx, {
+            userId,
+            amount: CREDIT_COSTS.SOURCE_UPLOAD,
+            type: "SOURCE_UPLOAD",
+            description: "Re-imported a source document",
+            metadata: { sourceId },
+            idempotencyKey: keys.chargeIdempotencyKey,
+        });
+        return true;
+    });
+
+    if (!claimed) {
+        throw new ValidationError(
+            "This source is already being processed and cannot be re-imported.",
+        );
+    }
+
+    const jobKey = `source.process:${sourceId}`;
+    const requeued = await requeueDurableJob(jobKey, {
+        key: jobKey,
+        type: "source.process",
+        payload: {
+            sourceId,
+            workspaceId,
+            title,
+            sourceType: "WEBSITE",
+            ...keys,
+        },
+    });
+    if (!requeued) {
+        // Never leave a charged user without a worker. The compensation is
+        // idempotent and happens before the caller sees an error.
+        await refundCreditCharge({
+            chargeIdempotencyKey: keys.chargeIdempotencyKey,
+            refundIdempotencyKey: keys.refundIdempotencyKey,
+            expectedUserId: userId,
+            reason: "Re-import could not be queued.",
+        }).catch((error) => {
+            logger.error("Failed to refund unqueued source re-import", {
+                sourceId,
+                error,
+            });
+        });
+        await prisma.source.updateMany({
+            where: { id: sourceId, status: "PENDING" as const },
+            data: {
+                status: "FAILED" as const,
+                metadata: withProcessingStage(
+                    {
+                        ...metadata,
+                        processingError:
+                            "The re-import could not be queued. No charge was kept.",
+                        processingErrorCode: "QUEUE_FAILED",
+                    },
+                    "failed",
+                ) as Prisma.InputJsonValue,
+            },
+        });
+        throw new ValidationError(
+            "The re-import could not be queued. No charge was kept; try again.",
+        );
+    }
+
+    dispatchSourceProcessingJob(jobKey, deps.dispatch);
+    return { reprocessed: true, reimported: true };
 }
 
 /** Dependencies are injectable so storage/parser failures can be tested offline. */
@@ -1053,7 +1277,7 @@ export async function reprocessSourceForWorkspace(
 ) {
     const source = await getSourceForWorkspace(workspaceId, sourceId, userId);
 
-    if (source.refunded || (await wasSourceRefunded(sourceId))) {
+    if (source.refunded || (await wasSourceRefunded(sourceId, source.metadata))) {
         throw new ValidationError(
             "This source was refunded after a terminal failure. Import it again to be charged and processed.",
         );
@@ -1062,6 +1286,15 @@ export async function reprocessSourceForWorkspace(
     if (source.status === "PROCESSING" || source.status === "READY") {
         throw new ValidationError(
             "This source is already processing or ready and cannot be reprocessed.",
+        );
+    }
+    const permanentFailure = permanentSourceFailureReason(source.metadata);
+    if (permanentFailure) {
+        throw new ValidationError(
+            permanentFailure === "AUTH"
+                ? "The provider rejected its credentials. Ask an administrator to check the API key; retrying will not help."
+                : "The provider rejected its configuration. Ask an administrator to check the embedding model and dimensions; retrying will not help.",
+            { code: permanentFailure },
         );
     }
 
@@ -1115,7 +1348,9 @@ export async function reprocessSourcesForWorkspace(
     let requeued = 0;
     for (const source of targetSources) {
         // Skip compensated sources; they must be re-imported with a new charge.
-        if (source.refunded || (await wasSourceRefunded(source.id))) continue;
+        if (source.refunded || (await wasSourceRefunded(source.id, source.metadata))) continue;
+        // Permanent configuration failures need an administrator, not retries.
+        if (permanentSourceFailureReason(source.metadata)) continue;
         // Never rewind a live pipeline or overwrite finished work.
         if (source.status === "PROCESSING" || source.status === "READY") continue;
 

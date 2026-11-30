@@ -16,6 +16,7 @@ import {
 import {
   useBulkDeleteSources,
   useDeleteSource,
+  useReimportSource,
   useReprocessSources,
   useSources,
 } from "../hooks/use-sources";
@@ -25,7 +26,7 @@ import {
   SOURCE_TYPE_LABELS,
   SOURCE_TYPES,
 } from "../lib/constants";
-import { canRetrySource } from "../lib/retry-eligibility";
+import { canReimportSource, canRetrySource } from "../lib/retry-eligibility";
 import type { Source, SourceFilters, SourceStatus, SourceType } from "../lib/types";
 import { AddSourceDialog } from "./add-source-dialog";
 import { SourceCard } from "./source-card";
@@ -76,9 +77,20 @@ export function SourceLibrary({ workspaceId }: SourceLibraryProps) {
   const deleteSourceMutation = useDeleteSource(workspaceId);
   const bulkDeleteMutation = useBulkDeleteSources(workspaceId);
   const reprocessFailedMutation = useReprocessSources(workspaceId);
+  const reimportMutation = useReimportSource(workspaceId);
 
   const failedCount =
     sources?.filter((source) => canRetrySource(source)).length ?? 0;
+
+  const sourceActionError =
+    deleteSourceMutation.error ??
+    reprocessFailedMutation.error ??
+    reimportMutation.error;
+  const hasSourceActionError = Boolean(sourceActionError);
+  const sourceActionMessage =
+    sourceActionError instanceof Error && sourceActionError.message
+      ? sourceActionError.message
+      : "The source action could not be completed. Try again.";
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -438,9 +450,18 @@ export function SourceLibrary({ workspaceId }: SourceLibraryProps) {
           Could not load sources. Please try again.
         </div>
       ) : sources && sources.length > 0 ? (
-        <div
-          className={cn(
-            "grid gap-2 sm:gap-3",
+        <div className="space-y-3">
+          {hasSourceActionError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            >
+              {sourceActionMessage}
+            </div>
+          )}
+          <div
+            className={cn(
+              "grid gap-2 sm:gap-3",
             view === "grid" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1",
           )}
         >
@@ -462,8 +483,22 @@ export function SourceLibrary({ workspaceId }: SourceLibraryProps) {
                   ? (s) => reprocessFailedMutation.mutate([s.id])
                   : undefined
               }
+              onReimport={
+                canReimportSource(source)
+                  ? (s) => reimportMutation.mutate(s.id)
+                  : undefined
+              }
+              isRetrying={
+                reprocessFailedMutation.isPending &&
+                reprocessFailedMutation.variables?.includes(source.id) === true
+              }
+              isReimporting={
+                reimportMutation.isPending &&
+                reimportMutation.variables === source.id
+              }
             />
           ))}
+          </div>
         </div>
       ) : (
         <div className="space-y-3 rounded-2xl border border-dashed border-border bg-card p-12 text-center shadow-[var(--shadow-panel)]">

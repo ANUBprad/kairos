@@ -147,7 +147,7 @@ describe("worker-reported source processing stages", () => {
         assert.equal(sourceRow.metadata.processingStage, "ready");
     });
 
-    it("marks terminal failures with a failed stage and the error", async () => {
+    it("marks terminal failures with a failed stage and a sanitized error", async () => {
         sourceRow.status = "PROCESSING";
 
         await markSourceFailed(
@@ -159,6 +159,7 @@ describe("worker-reported source processing stages", () => {
 
         assert.equal(sourceRow.status, "FAILED");
         assert.equal(sourceRow.metadata.processingStage, "failed");
-        assert.equal(sourceRow.metadata.processingError, "extractor failed");
+        assert.match(sourceRow.metadata.processingError, /processing stopped/i);
+        assert.equal(sourceRow.metadata.processingError.includes("extractor failed"), false);
     });
 });
