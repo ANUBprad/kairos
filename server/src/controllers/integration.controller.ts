@@ -53,7 +53,7 @@ function redirectClearingState(
 }
 
 /** Builds a same-origin return URL for integration callbacks. */
-function getIntegrationCallbackRedirect(
+export function getIntegrationCallbackRedirect(
     returnTo: string | null,
     params: Record<string, string>,
 ): string {

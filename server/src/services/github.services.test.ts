@@ -130,6 +130,32 @@ describe("GitHub integration", () => {
         });
     });
 
+    it("keeps the integration token tied to the original Kairos user", async () => {
+        let findAccountCalls = 0;
+        const upserted: Array<Record<string, unknown>> = [];
+        const deps = {
+            fetch: (async () => jsonResponse({ access_token: "github-access-token" })) as typeof providerFetch,
+            findAccount: (async () => {
+                findAccountCalls += 1;
+                return fakeAccount();
+            }) as unknown as GithubServiceDeps["findAccount"],
+            upsertAccount: async (data: Record<string, unknown>) => {
+                upserted.push(data);
+                return fakeAccount({ userId: data.userId });
+            },
+        } as unknown as GithubServiceDeps;
+
+        await handleGithubCallback({
+            code: "valid-code_123",
+            userId: "original-kairos-user",
+            deps,
+        });
+
+        assert.equal(upserted.length, 1);
+        assert.equal(upserted[0]!.userId, "original-kairos-user");
+        assert.equal(findAccountCalls, 0);
+    });
+
     it("rejects invalid codes and never reflects provider error details", async () => {
         await assert.rejects(
             () =>

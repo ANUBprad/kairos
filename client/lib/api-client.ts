@@ -1,4 +1,5 @@
 import { getClientEnv } from "./env";
+import { readRetryAfterSeconds } from "../features/auth/lib/retry-after";
 
 const API_BASE_URL = getClientEnv().apiUrl;
 
@@ -11,6 +12,7 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public details?: unknown,
+    public retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -50,6 +52,7 @@ export async function apiClient<T>(
   });
 
   if (!response.ok) {
+    const retryAfterSeconds = readRetryAfterSeconds(response.headers);
     let errorMessage = `Request failed with status ${response.status}`;
     let details: unknown;
     try {
@@ -69,7 +72,7 @@ export async function apiClient<T>(
     } catch {
       // ignore json parse error
     }
-    throw new ApiError(response.status, errorMessage, details);
+    throw new ApiError(response.status, errorMessage, details, retryAfterSeconds);
   }
 
   // Handle empty responses

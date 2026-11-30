@@ -37,4 +37,34 @@ describe("api client error responses", () => {
             },
         );
     });
+
+    it("exposes Retry-After on 429 errors without retrying the request", async () => {
+        process.env.NEXT_PUBLIC_API_URL = "http://localhost:8081";
+        const { ApiError, apiClient } = await import("./api-client.js");
+        let calls = 0;
+        globalThis.fetch = (async () => {
+            calls += 1;
+            return new Response(
+                JSON.stringify({ error: "Too many requests" }),
+                {
+                    status: 429,
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Retry-After": "45",
+                    },
+                },
+            );
+        }) as typeof fetch;
+
+        await assert.rejects(
+            () => apiClient("/api/integrations"),
+            (error: unknown) => {
+                assert.ok(error instanceof ApiError);
+                assert.equal(error.status, 429);
+                assert.equal(error.retryAfterSeconds, 45);
+                return true;
+            },
+        );
+        assert.equal(calls, 1);
+    });
 });

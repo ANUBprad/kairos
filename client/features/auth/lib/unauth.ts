@@ -1,11 +1,14 @@
 import { redirect } from "next/navigation";
 import { authRoutes } from "./auth-routes";
-import { getSession } from "./auth-server";
+import { getSessionState } from "./auth-server";
 
+/** A rate-limited session check must not bounce an existing user anywhere. */
 export async function unauth() {
-    const session = await getSession();
+  const { session, rateLimited } = await getSessionState();
 
-    if (session) {
-        redirect(authRoutes.dashboard);
-    }
+  if (session) {
+    redirect(authRoutes.dashboard);
+  }
+
+  if (rateLimited) return;
 }

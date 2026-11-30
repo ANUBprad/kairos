@@ -11,6 +11,16 @@ function clientKey(req: Request): string {
     return ipKey(req);
 }
 
+/**
+ * Session reads are not credential checks. They must not consume the shared
+ * brute-force bucket used by sign-in/sign-up, because a 429 on a read-only
+ * session check is indistinguishable from a logged-out session to the client.
+ */
+export function isSessionReadPath(req: Request): boolean {
+    const path = req.path.replace(/\/+$/, "");
+    return path === "/get-session";
+}
+
 /** Broad protection for all JSON API routes. */
 export const globalApiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -28,6 +38,7 @@ export const authLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: ipKey,
+    skip: isSessionReadPath,
     message: { error: "Too many authentication attempts. Please try again later." },
 });
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth";
+import { SessionRateLimitNotice } from "@/features/auth/components/session-rate-limit-notice";
 import { useWorkspaces, Workspace } from "@/hooks/use-workspaces";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import {
@@ -20,7 +21,13 @@ import {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { session, isPending: isAuthPending, logoutMutation } = useAuth();
+  const {
+    session,
+    isPending: isAuthPending,
+    isRateLimited,
+    retryAfterSeconds,
+    logoutMutation,
+  } = useAuth();
   const { plan, usage, bypassCredits, bypassFreeQuotas, isDeveloper } = useUsage();
   const { openUpgradeModal } = useUpgradeModal();
 
@@ -38,17 +45,19 @@ export default function DashboardPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingWorkspace, setEditingWorkspace] = useState<Workspace | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
-  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
-
-  // Pinned workspaces state (persisted in localStorage)
-  useEffect(() => {
+  // Pinned workspaces state (persisted in localStorage). Reading storage in
+  // the lazy initializer avoids a synchronous setState inside an effect.
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
     try {
       const stored = localStorage.getItem("pinned_notebooks");
-      if (stored) {
-        setPinnedIds(JSON.parse(stored));
-      }
-    } catch { }
-  }, []);
+      const parsed = stored ? JSON.parse(stored) : null;
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  });
 
   const togglePin = (workspaceId: string, e?: React.MouseEvent) => {
     if (e) {
@@ -67,12 +76,13 @@ export default function DashboardPage() {
     setMenuOpenId(null);
   };
 
-  // Handle redirect if not authenticated
+  // Only a proven unauthenticated state redirects. A 429 is temporary and
+  // must never be interpreted as a logout.
   useEffect(() => {
-    if (!isAuthPending && !session) {
+    if (!isAuthPending && !session && !isRateLimited) {
       router.push("/login");
     }
-  }, [session, isAuthPending, router]);
+  }, [session, isAuthPending, isRateLimited, router]);
 
   const handleOpenCreateModal = () => {
     const wsLimit = usage?.workspaces.limit;
@@ -171,6 +181,10 @@ export default function DashboardPage() {
         <ThemeLoader size={36} />
       </div>
     );
+  }
+
+  if (isRateLimited) {
+    return <SessionRateLimitNotice retryAfterSeconds={retryAfterSeconds} />;
   }
 
   if (!session) {
