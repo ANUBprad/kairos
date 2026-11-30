@@ -430,40 +430,79 @@ export async function listChunksForSource(sourceId: string) {
 /**
  * Step 3 of the pipeline: embed chunks and store vectors in Pinecone.
  *
- * - Sends chunk text to OpenAI in batches of 50
- * - Builds Pinecone records with embedding + searchable metadata
- * - Upserts vectors into the workspace namespace
- * - Marks source as `READY` with `chunkCount` and `indexedAt`
+ * - Sends chunk text to the embedding provider in bounded batches of 50
+ * - Builds and upserts each batch before allocating the next batch's records
+ * - Refreshes the durable-job lease before every mutation
+ * - Marks source as `READY` only after all batches have been indexed
  *
- * Pinecone metadata includes enough context for retrieval without re-querying Postgres:
- * `sourceTitle`, `sourceType`, chunk `text` (truncated to 35k chars), and optional `page`.
+ * Batching is an operational memory/request bound, not a content-length
+ * rejection: long website/document content remains intact in Postgres and is
+ * chunked by the durable worker. Truncation applies only to the text copied
+ * into Pinecone's 35k-char metadata field.
  *
  * @param source - The parent source record
  * @param chunks - Chunk rows already saved in Postgres (must have `id`)
+ * @param lease - Durable job lease held by the current worker
+ * @param deps - Injectable provider/repository boundaries for tests
  * @returns Updated source record with status `READY`
- *
- *
  */
+
+/** Injectable provider/repository boundaries for controlled indexing tests. */
+export interface SourceIndexingDeps {
+    embedTexts?: (texts: string[]) => Promise<number[][]>;
+    deleteSourceVectors?: (workspaceId: string, sourceId: string) => Promise<void>;
+    upsertSourceVectors?: (
+        workspaceId: string,
+        records: PineconeRecord<VectorMetadata>[],
+    ) => Promise<void>;
+    markSourceReadyIfProcessing?: (
+        sourceId: string,
+        metadata: Prisma.InputJsonValue,
+    ) => Promise<SourceRecord | null>;
+}
 
 export async function embedAndIndexSource(
     source: SourceRecord,
     chunks: SourceChunkRecord[],
     lease?: DurableJobLeaseContext,
+    deps: SourceIndexingDeps = {},
 ) {
     await assertLease(lease);
-    await deleteSourceVectors(source.workspaceId, source.id);
+    if (chunks.length === 0) {
+        throw new Error("Cannot index a source with no extracted chunks");
+    }
 
-    const batchSize = 50;
-    const records: PineconeRecord<VectorMetadata>[] = [];
+    const embedBatch = deps.embedTexts ?? embedTexts;
+    const deleteVectors = deps.deleteSourceVectors ?? deleteSourceVectors;
+    const upsertBatch = deps.upsertSourceVectors ?? upsertSourceVectors;
+    const markReady =
+        deps.markSourceReadyIfProcessing ?? markSourceReadyIfProcessing;
 
-    for (let i = 0; i < chunks.length; i += batchSize) {
-        const batch = chunks.slice(i, i + batchSize);
+    await assertLease(lease);
+    await deleteVectors(source.workspaceId, source.id);
+
+    // Bounded provider batch: only one batch of embeddings and Pinecone
+    // records is resident at a time, so long pages cannot grow memory without
+    // limit. Every batch uses deterministic chunk IDs and is safe to replay.
+    const embeddingBatchSize = 50;
+    let indexedChunks = 0;
+
+    for (let i = 0; i < chunks.length; i += embeddingBatchSize) {
+        await assertLease(lease);
+        const batch = chunks.slice(i, i + embeddingBatchSize);
         let embeddings: number[][];
         try {
-            embeddings = await embedTexts(batch.map((chunk) => chunk.content));
+            embeddings = await embedBatch(batch.map((chunk) => chunk.content));
         } catch (error) {
             throw new Error(describeEmbeddingFailure(error), { cause: error });
         }
+        if (embeddings.length !== batch.length) {
+            throw new Error(
+                `Embedding provider returned ${embeddings.length} vectors for ${batch.length} chunks`,
+            );
+        }
+
+        const records: PineconeRecord<VectorMetadata>[] = [];
 
         for (let j = 0; j < batch.length; j += 1) {
             const chunk = batch[j]!;
@@ -511,14 +550,15 @@ export async function embedAndIndexSource(
                 },
             });
         }
+
+        await assertLease(lease);
+        await upsertBatch(source.workspaceId, records);
+        indexedChunks += batch.length;
     }
 
-    // Embeddings can take minutes. Refresh the lease before writing vectors
-    // and again before the READY transition so a reissued job cannot be
-    // completed by the stale worker.
+    // Embeddings can take minutes. Refresh the lease immediately before the
+    // READY transition so a reissued job cannot be completed by a stale worker.
     await assertLease(lease);
-    await upsertSourceVectors(source.workspaceId, records);
-
     const metadata =
         source.metadata &&
             typeof source.metadata === "object" &&
@@ -526,10 +566,9 @@ export async function embedAndIndexSource(
             ? (source.metadata as SourceMetadata)
             : {};
 
-    await assertLease(lease);
-    const completed = await markSourceReadyIfProcessing(source.id, {
+    const completed = await markReady(source.id, {
         ...metadata,
-        chunkCount: chunks.length,
+        chunkCount: indexedChunks,
         indexedAt: new Date().toISOString(),
         processingError: undefined,
     });

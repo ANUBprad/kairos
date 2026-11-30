@@ -67,7 +67,7 @@ describe("website source import", () => {
         });
     });
 
-    it("creates one bounded source with a stable identity and provider title", async () => {
+    it("creates one source with a stable identity and provider title", async () => {
         const state = baseDeps();
         const deps = {
             getWorkspace: async () => ({}),
@@ -110,6 +110,38 @@ describe("website source import", () => {
         const metadata = created.metadata as Record<string, unknown>;
         assert.equal(metadata.websiteIdentity, "https://example.com/article");
         assert.equal(metadata.importedFrom, "https://www.example.com/article");
+    });
+
+    it("preserves very long extracted content without a length rejection", async () => {
+        const state = baseDeps();
+        const longContent = "Long article text.".repeat(60_000);
+        const deps = {
+            getWorkspace: async () => ({}),
+            findActiveSource: async () => null,
+            assertQuota: async () => {},
+            scrape: async () => ({
+                markdown: longContent,
+                sourceUrl: "https://en.wikipedia.org/wiki/Narendra_Modi",
+            }),
+            assertSafeUrl: async (url: string) => new URL(url),
+            createSource: async (data: Record<string, unknown>) => {
+                state.calls.create += 1;
+                state.created.push(data);
+                return { id: "source-long" };
+            },
+        } as unknown as WebsiteImportDeps;
+
+        const result = await importWebsiteSource(
+            "workspace-1",
+            "user-1",
+            { url: "https://en.wikipedia.org/wiki/Narendra_Modi" },
+            deps,
+        );
+
+        assert.deepEqual(result, { id: "source-long" });
+        assert.equal(state.calls.create, 1);
+        assert.equal(state.created[0]?.content, longContent);
+        assert.equal(typeof state.created[0]?.content, "string");
     });
 
     it("rejects an invalid URL before any provider call or charge", async () => {

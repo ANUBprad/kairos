@@ -4,8 +4,13 @@ import { assertSafePublicHttpUrl } from "../safe-fetch.js";
 import { logger } from "../logger.js";
 
 export const WEBSITE_MAX_URL_CHARS = 2048;
-export const WEBSITE_MAX_MARKDOWN_CHARS = 500_000;
 export const WEBSITE_MAX_TITLE_CHARS = 200;
+
+// Extracted article length is not an acceptance boundary. Long pages are
+// processed by the durable pipeline in bounded embedding/vector batches, so
+// users can ask Kairos to summarise substantial articles and documentation.
+// Operational resource limits live in that pipeline and in the provider HTTP
+// timeout; no application-level character-count rejection applies here.
 
 export interface ScrapedWebsite {
     markdown: string;
@@ -176,9 +181,9 @@ function isNonContentPage(markdown: string): boolean {
 }
 
 /**
- * Scrapes a public website URL and returns bounded, validated content.
- * Provider metadata is sanitised: only a safe public source URL and a short
- * title are kept, and no upstream error text reaches the caller.
+ * Scrapes a public website URL and returns validated content of any extracted
+ * length. Provider metadata is sanitised: only a safe public source URL and a
+ * short title are kept, and no upstream error text reaches the caller.
  */
 export async function scrapeWebsite(
     url: string,
@@ -214,12 +219,6 @@ export async function scrapeWebsite(
             { provider: "FIRECRAWL" },
         );
     }
-    if (markdown.length > WEBSITE_MAX_MARKDOWN_CHARS) {
-        throw new ValidationError(
-            "This page contains too much text to import. Try a smaller page.",
-        );
-    }
-
     // A provider-controlled canonical URL must pass the same SSRF checks as
     // the user-supplied URL. Failures silently fall back to the validated URL.
     let sourceUrl = safeUrl;

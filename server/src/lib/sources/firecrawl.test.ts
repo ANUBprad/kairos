@@ -4,7 +4,6 @@ import { ValidationError } from "../../types/app-error.js";
 import {
     normalizeWebsiteUrl,
     scrapeWebsite,
-    WEBSITE_MAX_MARKDOWN_CHARS,
     WEBSITE_MAX_TITLE_CHARS,
     type ScrapeWebsiteDeps,
 } from "./firecrawl.js";
@@ -186,29 +185,31 @@ describe("website scraping", () => {
         assert.equal(calls, 0);
     });
 
-    it("rejects empty, JavaScript-only, and oversized extracted content", async () => {
-        for (const markdown of ["   ", "Please enable JavaScript to view this page"]) {
+    it("accepts long and very long extracted content without a length rejection", async () => {
+        for (const length of [10_000, 1_000_000]) {
+            const markdown = "x".repeat(length);
+            const result = await scrapeWebsite(
+                "https://example.com/article",
+                deps({ scrape: async () => ({ markdown }) }),
+            );
+            assert.equal(result.markdown.length, length);
+        }
+    });
+
+    it("rejects empty, JavaScript-only, and unsupported extracted content", async () => {
+        for (const markdown of [
+            "   ",
+            "Please enable JavaScript to view this page",
+            42,
+        ]) {
             await assert.rejects(
                 () =>
                     scrapeWebsite(
                         "https://example.com/article",
-                        deps({ scrape: async () => ({ markdown }) }),
+                        deps({ scrape: async () => ({ markdown: markdown as string }) }),
                     ),
                 /no readable text/i,
             );
         }
-
-        await assert.rejects(
-            () =>
-                scrapeWebsite(
-                    "https://example.com/article",
-                    deps({
-                        scrape: async () => ({
-                            markdown: "x".repeat(WEBSITE_MAX_MARKDOWN_CHARS + 1),
-                        }),
-                    }),
-                ),
-            /too much text/i,
-        );
     });
 });

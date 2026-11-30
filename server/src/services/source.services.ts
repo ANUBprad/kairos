@@ -6,7 +6,6 @@ import { extractTextFromImageBuffer } from "../lib/sources/image-ocr.js";
 import {
     normalizeWebsiteUrl,
     scrapeWebsite,
-    WEBSITE_MAX_MARKDOWN_CHARS,
     WEBSITE_MAX_TITLE_CHARS,
 } from "../lib/sources/firecrawl.js";
 import { buildFaviconUrl } from "../lib/sources/favicon.js";
@@ -510,9 +509,9 @@ function resolveWebsiteImportDeps(
 }
 
 /**
- * Scrapes a public website via Firecrawl and ingests its bounded markdown as a
- * workspace source. Repeated imports of the same normalised URL reuse the
- * active source instead of charging credits again.
+ * Scrapes a public website via Firecrawl and ingests its extracted markdown as
+ * a workspace source, regardless of extracted length. Repeated imports of the
+ * same normalised URL reuse the active source instead of charging again.
  */
 export async function importWebsiteSource(
     workspaceId: string,
@@ -541,8 +540,9 @@ export async function importWebsiteSource(
     await resolved.assertQuota(userId);
     const scraped = await resolved.scrape(input.url);
 
-    // A 200 response is not a successful import: only bounded, non-empty
-    // extracted content may be persisted and later marked READY.
+    // A 200 response is not a successful import: only non-empty extracted
+    // content may be persisted and later marked READY. Long content is kept
+    // intact and processed by bounded batches in the durable worker.
     const content =
         typeof scraped?.markdown === "string" ? scraped.markdown.trim() : "";
     if (!content) {
@@ -550,12 +550,6 @@ export async function importWebsiteSource(
             "This page has no readable text to import. It may require JavaScript or block automated access.",
         );
     }
-    if (content.length > WEBSITE_MAX_MARKDOWN_CHARS) {
-        throw new ValidationError(
-            "This page contains too much text to import. Try a smaller page.",
-        );
-    }
-
     // A provider-reported canonical URL after redirects must pass the same
     // public-URL checks as the submitted URL. Never persist an unsafe URL.
     let sourceUrl = identity;
