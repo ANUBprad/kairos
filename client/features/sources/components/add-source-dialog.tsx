@@ -42,6 +42,7 @@ import {
   NotionIcon,
 } from "@/components/ui/integration-brand-icons";
 import { integrationErrorFromQuery } from "@/features/integrations/lib/integration-callback";
+import { getGithubConnectionIssue } from "../lib/github-connection-issue";
 import {
   clearAddSourceDraft,
   hasDraftContent,
@@ -439,6 +440,14 @@ export function AddSourceDialog({
 
   // GitHub repository browsing query (state restored above).
   const debouncedGithubSearch = useDebouncedValue(githubSearch, 300);
+  // Any cached GitHub failure disables future polls for this provider until an
+  // explicit recovery action clears it, including after changing the search.
+  const githubConnectionIssue =
+    queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["github-repos"] })
+      .map((query) => getGithubConnectionIssue(query.state.error))
+      .find((issue): issue is string => issue !== null) ?? null;
 
   const githubReposQuery = useInfiniteQuery<GithubReposPage>({
     queryKey: ["github-repos", debouncedGithubSearch],
@@ -452,9 +461,22 @@ export function AddSourceDialog({
       }),
     initialPageParam: 1 as number,
     getNextPageParam: (lastPage) => lastPage.nextPage ?? undefined,
-    enabled: isDialogOpen && activeTab === "github" && !!integrations?.github?.connected,
+    enabled:
+      isDialogOpen &&
+      activeTab === "github" &&
+      !!integrations?.github?.connected &&
+      !githubConnectionIssue,
+    retry: (failureCount, error) =>
+      getGithubConnectionIssue(error) === null ? failureCount < 2 : false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
   });
   const githubRepos = githubReposQuery.data?.pages.flatMap((page) => page.repos) ?? [];
+
+  const githubConnectedForUi =
+    !!integrations?.github?.connected && !githubConnectionIssue;
+  const githubNeedsReconnectForUi =
+    !!integrations?.github?.needsReconnect || Boolean(githubConnectionIssue);
 
   if (!isDialogOpen) return null;
 
@@ -1316,27 +1338,28 @@ export function AddSourceDialog({
             >
               <div className="space-y-4">
               {/* Not Connected State */}
-              {!integrations?.github?.connected ? (
+              {!githubConnectedForUi ? (
                 <>
                   <div className="space-y-3 rounded-xl border border-border bg-brand-quiet p-4">
                     <div className="flex justify-center">
                       <ConnectionState
-                        connected={integrations?.github?.connected}
-                        needsReconnect={integrations?.github?.needsReconnect}
+                        connected={false}
+                        needsReconnect={githubNeedsReconnectForUi}
                       />
                     </div>
                     <div className="flex items-start gap-3">
                       <GithubIcon size={20} className="mt-0.5 shrink-0 text-brand" />
                       <div className="space-y-1">
                         <p className="text-xs font-medium text-primary">
-                          {integrations?.github?.needsReconnect
+                          {githubNeedsReconnectForUi
                             ? "Reconnect GitHub to browse your repositories"
                             : "Connect GitHub to browse your repositories"}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
-                          {integrations?.github?.needsReconnect
-                            ? "Your saved GitHub authorization was revoked or expired. Reconnect to browse repositories again."
-                            : "Connect your GitHub account to list and import both public and private repositories without rate limits."}
+                          {githubConnectionIssue ??
+                            (integrations?.github?.needsReconnect
+                              ? "Your saved GitHub authorization was revoked or expired. Reconnect to browse repositories again."
+                              : "Connect your GitHub account to list and import both public and private repositories without rate limits.")}
                         </p>
                       </div>
                     </div>
@@ -1345,10 +1368,28 @@ export function AddSourceDialog({
                       onClick={handleConnectGithub}
                       className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-[var(--shadow-panel)] transition-colors hover:opacity-90 motion-reduce:transition-none"
                     >
-                      {integrations?.github?.needsReconnect
+                      {githubNeedsReconnectForUi
                         ? "Reconnect GitHub"
                         : "Connect GitHub"}
                     </button>
+                    {githubConnectionIssue && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          for (const query of queryClient
+                            .getQueryCache()
+                            .findAll({ queryKey: ["github-repos"] })) {
+                            query.reset();
+                          }
+                          void refetchIntegrations();
+                          void githubReposQuery.refetch();
+                        }}
+                        className="mx-auto flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+                      >
+                        <RefreshCw className="size-3" aria-hidden="true" />
+                        Check connection again
+                      </button>
+                    )}
                   </div>
 
                   <div className="relative flex py-1 items-center">
@@ -1394,8 +1435,8 @@ export function AddSourceDialog({
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-brand/20 bg-brand-quiet px-3 py-2 text-xs text-muted-foreground">
                     <div className="flex min-w-0 items-center gap-2">
                       <ConnectionState
-                        connected={integrations.github.connected}
-                        needsReconnect={integrations.github.needsReconnect}
+                        connected={githubConnectedForUi}
+                        needsReconnect={githubNeedsReconnectForUi}
                       />
                       <span className="truncate">
                         <span className="text-muted-foreground">as </span>

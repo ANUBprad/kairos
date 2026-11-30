@@ -11,7 +11,7 @@ import {
     parseGithubRepoUrl,
     GithubApiError,
 } from "../lib/sources/github.js";
-import { ValidationError } from "../types/app-error.js";
+import { ProviderError, ValidationError } from "../types/app-error.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { logger } from "../lib/logger.js";
 import { providerFetch } from "../lib/provider-http.js";
@@ -129,61 +129,117 @@ export function getGithubAuthUrl(state: string): string {
     return `https://github.com/login/oauth/authorize?${params.toString()}`;
 }
 
+const GITHUB_REASON_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
 /**
- * Converts a provider response into a safe, actionable client error. Raw
- * provider bodies are consumed but never logged or returned.
+ * Reads only allowlisted reason codes from GitHub's error envelope. Messages,
+ * documentation URLs, and account details are discarded.
+ */
+function extractGithubReason(body: string): string | null {
+    try {
+        const parsed = JSON.parse(body) as {
+            error?: unknown;
+            errors?: Array<{ code?: unknown } | null>;
+        };
+        const candidates: unknown[] = [parsed.error];
+        if (Array.isArray(parsed.errors)) {
+            for (const item of parsed.errors) {
+                candidates.push(item?.code);
+            }
+        }
+        for (const candidate of candidates) {
+            if (
+                typeof candidate === "string" &&
+                GITHUB_REASON_PATTERN.test(candidate)
+            ) {
+                return candidate;
+            }
+        }
+    } catch {
+        // The body is not needed for the safe, status-based message.
+    }
+    return null;
+}
+
+/**
+ * Converts a provider response into a safe, actionable client error. The HTTP
+ * status mirrors GitHub's status so clients do not treat an upstream outage or
+ * revoked token as a malformed local request. Raw provider bodies are consumed
+ * but never logged or returned.
  */
 async function githubProviderError(
     response: Response,
     operation: "token" | "account" | "list" | "search",
-): Promise<ValidationError> {
+): Promise<ProviderError> {
     const status = response.status;
+    let reasonCode: string | null = null;
     try {
-        await response.text();
+        reasonCode = extractGithubReason((await response.text()).slice(0, 4096));
     } catch {
         // The body is not needed for the status-based message.
     }
-    logger.warn("GitHub provider request failed", { operation, status });
+    const rateLimited =
+        status === 403 &&
+        (response.headers.get("x-ratelimit-remaining") === "0" ||
+            reasonCode === "rate_limited" ||
+            reasonCode === "secondary_rate_limited");
+    logger.warn("GitHub provider request failed", {
+        operation,
+        status,
+        reasonCode: reasonCode ?? undefined,
+    });
 
     if (status === 401) {
-        return new ValidationError(
+        return new ProviderError(
+            "GITHUB",
+            status,
             "GitHub authorization expired. Reconnect GitHub in Integrations.",
-            { provider: "GITHUB", status },
+            { action: "reconnect", reasonCode: reasonCode ?? undefined },
+        );
+    }
+    if (rateLimited || status === 429) {
+        return new ProviderError(
+            "GITHUB",
+            status,
+            "GitHub is rate limiting requests. Please try again shortly.",
+            { action: "retry", reasonCode: reasonCode ?? undefined },
         );
     }
     if (status === 403) {
-        return new ValidationError(
-            "GitHub access was denied or rate limited. Try again later or reconnect GitHub.",
-            { provider: "GITHUB", status },
-        );
-    }
-    if (status === 429) {
-        return new ValidationError(
-            "GitHub is rate limiting requests. Please try again shortly.",
-            { provider: "GITHUB", status },
+        return new ProviderError(
+            "GITHUB",
+            status,
+            "GitHub denied access. Reconnect GitHub and grant the requested repository access.",
+            { action: "reconnect", reasonCode: reasonCode ?? undefined },
         );
     }
     if (status >= 500) {
-        return new ValidationError(
+        return new ProviderError(
+            "GITHUB",
+            status,
             "GitHub is temporarily unavailable. Please try again.",
-            { provider: "GITHUB", status },
+            { action: "retry", reasonCode: reasonCode ?? undefined },
         );
     }
     if (operation === "token") {
-        return new ValidationError(
+        return new ProviderError(
+            "GITHUB",
+            status,
             "GitHub rejected the authorization. Check the registered callback and try again.",
-            { provider: "GITHUB", status },
+            { action: "reconnect", reasonCode: reasonCode ?? undefined },
         );
     }
     if (operation === "search") {
-        return new ValidationError(
+        return new ProviderError(
+            "GITHUB",
+            status,
             "GitHub rejected the repository search. Try a shorter search term.",
-            { provider: "GITHUB", status },
+            { action: "retry", reasonCode: reasonCode ?? undefined },
         );
     }
-    return new ValidationError("GitHub rejected the request. Please try again.", {
-        provider: "GITHUB",
-        status,
+    return new ProviderError("GITHUB", status, "GitHub rejected the request. Please try again.", {
+        action: "retry",
+        reasonCode: reasonCode ?? undefined,
     });
 }
 
@@ -191,9 +247,12 @@ async function readProviderJson<T>(response: Response): Promise<T> {
     try {
         return (await response.json()) as T;
     } catch {
-        throw new ValidationError("GitHub returned an invalid response. Please try again.", {
-            provider: "GITHUB",
-        });
+        throw new ProviderError(
+            "GITHUB",
+            502,
+            "GitHub returned an invalid response. Please try again.",
+            { action: "retry" },
+        );
     }
 }
 
@@ -291,9 +350,11 @@ export async function handleGithubCallback({
         tokenData.access_token.length > 4096
     ) {
         // Never log the provider's error body: it can contain account details.
-        throw new ValidationError(
+        throw new ProviderError(
+            "GITHUB",
+            502,
             "Failed to obtain a GitHub access token. Check the integration callback registered with GitHub.",
-            { provider: "GITHUB" },
+            { action: "reconnect" },
         );
     }
     const accessToken = tokenData.access_token;
@@ -373,9 +434,11 @@ async function resolveAuthenticatedLogin(
     );
     const login = readGithubLogin(data.login);
     if (!login) {
-        throw new ValidationError(
+        throw new ProviderError(
+            "GITHUB",
+            502,
             "GitHub account information is unavailable. Reconnect GitHub to continue.",
-            { provider: "GITHUB" },
+            { action: "reconnect" },
         );
     }
     return login;
@@ -511,9 +574,11 @@ export async function listUserGithubRepos(
     const resolved = resolveDeps(options.deps);
     const account = await resolved.findAccount(userId, "GITHUB");
     if (!account || !account.accessToken) {
-        throw new ValidationError(
+        throw new ProviderError(
+            "GITHUB",
+            409,
             "GitHub account is not connected. Please connect your GitHub account first.",
-            { provider: "GITHUB" },
+            { action: "reconnect" },
         );
     }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { providerFetch } from "../lib/provider-http.js";
 import { GithubApiError } from "../lib/sources/github.js";
-import { ValidationError } from "../types/app-error.js";
+import { ProviderError, ValidationError } from "../types/app-error.js";
 import {
     getGithubAuthUrl,
     handleGithubCallback,
@@ -121,6 +121,13 @@ describe("GitHub integration", () => {
         assert.equal(serializedBody.includes("social-client-secret"), false);
         assert.equal(upserted.length, 1);
         assert.equal(upserted[0]!.accessToken, "github-access-token");
+        assert.equal(upserted[0]!.refreshToken, null);
+        assert.equal(upserted[0]!.expiresAt, null);
+        assert.deepEqual(upserted[0]!.metadata, {
+            login: "octocat",
+            name: "Octo Cat",
+            avatarUrl: "https://avatars.example.test/octocat.png",
+        });
     });
 
     it("rejects invalid codes and never reflects provider error details", async () => {
@@ -149,7 +156,12 @@ describe("GitHub integration", () => {
         await assert.rejects(
             () => handleGithubCallback({ code: "valid-code", userId: "user-1", deps }),
             (error: unknown) => {
-                assert.ok(error instanceof ValidationError);
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 400);
+                assert.equal(
+                    (error.details as Record<string, unknown>).action,
+                    "reconnect",
+                );
                 assert.match(error.message, /registered callback/i);
                 assert.equal(
                     `${error.message} ${JSON.stringify(error.details)}`.includes(providerSecret),
@@ -263,29 +275,70 @@ describe("GitHub integration", () => {
         assert.equal(data.repos[0]!.defaultBranch, "develop");
     });
 
-    it("maps GitHub API failures to safe actionable errors", async () => {
+    it("maps GitHub API failures to safe, status-preserving errors", async () => {
         const providerSecret = "upstream-account-detail";
         const deps = {
             findAccount: async () => fakeAccount(),
             fetch: (async () =>
-                new Response(JSON.stringify({ message: providerSecret }), {
+                new Response(
+                    JSON.stringify({
+                        message: providerSecret,
+                        errors: [{ code: "access_denied" }],
+                    }),
+                    {
+                        status: 403,
+                        headers: { "Content-Type": "application/json" },
+                    },
+                )) as typeof providerFetch,
+        } as unknown as GithubServiceDeps;
+
+        await assert.rejects(
+            () => listUserGithubRepos("user-1", { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 403);
+                assert.match(error.message, /denied access/i);
+                assert.equal(error.message.includes(providerSecret), false);
+                const details = error.details as Record<string, unknown>;
+                assert.equal(details.provider, "GITHUB");
+                assert.equal(details.status, 403);
+                assert.equal(details.action, "reconnect");
+                assert.equal(details.reasonCode, "access_denied");
+                assert.equal(JSON.stringify(details).includes(providerSecret), false);
+                return true;
+            },
+        );
+    });
+
+    it("keeps 403 rate limiting retryable without a reconnect prompt", async () => {
+        const deps = {
+            findAccount: async () => fakeAccount(),
+            fetch: (async () =>
+                new Response(JSON.stringify({ message: "rate limited" }), {
                     status: 403,
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-RateLimit-Remaining": "0",
+                    },
                 })) as typeof providerFetch,
         } as unknown as GithubServiceDeps;
 
         await assert.rejects(
             () => listUserGithubRepos("user-1", { deps }),
             (error: unknown) => {
-                assert.ok(error instanceof ValidationError);
-                assert.match(error.message, /access was denied|rate limited/i);
-                assert.equal(error.message.includes(providerSecret), false);
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 403);
+                assert.match(error.message, /rate limiting/i);
+                assert.equal(
+                    (error.details as Record<string, unknown>).action,
+                    "retry",
+                );
                 return true;
             },
         );
     });
 
-    it("clears a revoked GitHub token after a 401 repository response", async () => {
+    it("clears a revoked GitHub token and preserves the 401 status", async () => {
         const deleted: Array<[string, string]> = [];
         const deps = {
             findAccount: async () => fakeAccount(),
@@ -303,12 +356,59 @@ describe("GitHub integration", () => {
         await assert.rejects(
             () => listUserGithubRepos("user-1", { deps }),
             (error: unknown) => {
-                assert.ok(error instanceof ValidationError);
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 401);
                 assert.match(error.message, /reconnect/i);
+                const details = error.details as Record<string, unknown>;
+                assert.equal(details.action, "reconnect");
+                assert.equal(details.status, 401);
                 return true;
             },
         );
         assert.deepEqual(deleted, [["user-1", "GITHUB"]]);
+    });
+
+    it("reports a missing GitHub connection as a reconnectable conflict", async () => {
+        const deps = {
+            findAccount: async () => null,
+            fetch: (async () => {
+                throw new Error("provider must not be called");
+            }) as typeof providerFetch,
+        } as unknown as GithubServiceDeps;
+
+        await assert.rejects(
+            () => listUserGithubRepos("user-1", { deps }),
+            (error: unknown) => {
+                assert.ok(error instanceof ProviderError);
+                assert.equal(error.statusCode, 409);
+                assert.equal(
+                    (error.details as Record<string, unknown>).action,
+                    "reconnect",
+                );
+                return true;
+            },
+        );
+    });
+
+    it("rejects out-of-range repository pagination before calling GitHub", async () => {
+        const requests: string[] = [];
+        const deps = {
+            findAccount: async () => fakeAccount(),
+            fetch: (async (input: Parameters<typeof providerFetch>[0]) => {
+                requests.push(String(input));
+                return jsonResponse([]);
+            }) as typeof providerFetch,
+        } as unknown as GithubServiceDeps;
+
+        await listUserGithubRepos("user-1", {
+            page: -5,
+            perPage: 9999,
+            deps,
+        });
+
+        const url = new URL(requests[0]!);
+        assert.equal(url.searchParams.get("page"), "1");
+        assert.equal(url.searchParams.get("per_page"), "30");
     });
 
     it("imports a private repo with the connected token and never leaks it", async () => {
