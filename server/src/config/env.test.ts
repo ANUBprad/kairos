@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 const ENV_KEYS = [
     "NODE_ENV",
     "DEPLOYMENT_ENV",
+    "KAIROS_SKIP_DB_RECONCILE",
     "DATABASE_URL",
     "CLIENT_URL",
     "SERVER_URL",
@@ -70,6 +71,7 @@ function restoreEnv(): void {
 function validLocalEnv(): Record<string, string> {
     return {
         NODE_ENV: "development",
+        KAIROS_SKIP_DB_RECONCILE: "1",
         DATABASE_URL: "postgresql://localhost:5432/kairos",
         BETTER_AUTH_SECRET: "x".repeat(32),
         CLIENT_URL: "http://localhost:3000",
@@ -80,6 +82,7 @@ function validStagingEnv(): Record<string, string> {
     return {
         NODE_ENV: "production",
         DEPLOYMENT_ENV: "staging",
+        KAIROS_SKIP_DB_RECONCILE: "1",
         DATABASE_URL: "postgresql://user:pw@staging-db.internal:5432/kairos_staging_06",
         CLIENT_URL: "https://staging.example.test",
         SERVER_URL: "https://api-staging.example.test",
@@ -108,6 +111,7 @@ function validStagingEnv(): Record<string, string> {
 
 function setEnv(values: Record<string, string | undefined>): void {
     clearEnv();
+    process.env.KAIROS_SKIP_DB_RECONCILE = values.KAIROS_SKIP_DB_RECONCILE ?? "1";
     for (const [key, value] of Object.entries(values)) {
         if (value !== undefined) process.env[key] = value;
     }

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 
 const placeholderPattern = /^(your_|sk-proj-your|fc-your|tvly-|m0-your|rzp_test_your)/i;
@@ -7,6 +9,90 @@ function isPlaceholder(value: string | undefined): boolean {
     const trimmed = value.trim();
     if (!trimmed) return true;
     return placeholderPattern.test(trimmed);
+}
+
+export type SafeDatabaseTarget = { host: string; port: string; source: "env" | "unset" };
+
+export function getSafeDatabaseTarget(databaseUrl?: string): SafeDatabaseTarget {
+    const value = databaseUrl ?? process.env.DATABASE_URL;
+    if (!value) return { host: "unset", port: "unset", source: "unset" };
+    try {
+        const parsed = new URL(value);
+        return {
+            host: parsed.hostname || "unknown",
+            port: parsed.port || (parsed.protocol === "postgresql:" ? "5432" : "unknown"),
+            source: "env",
+        };
+    } catch {
+        return { host: "invalid", port: "invalid", source: "env" };
+    }
+}
+
+function readDotEnvValue(key: string): string | undefined {
+    const candidates = [
+        path.resolve(process.cwd(), ".env"),
+        path.resolve(process.cwd(), "server/.env"),
+        path.resolve(process.cwd(), "../.env"),
+    ];
+    for (const file of candidates) {
+        if (!fs.existsSync(file)) continue;
+        const content = fs.readFileSync(file, "utf8");
+        for (const rawLine of content.split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith("#")) continue;
+            const idx = line.indexOf("=");
+            if (idx <= 0) continue;
+            const k = line.slice(0, idx).trim();
+            if (k !== key) continue;
+            let v = line.slice(idx + 1).trim();
+            if (
+                (v.startsWith('"') && v.endsWith('"')) ||
+                (v.startsWith("'") && v.endsWith("'"))
+            ) {
+                v = v.slice(1, -1);
+            }
+            return v;
+        }
+    }
+    return undefined;
+}
+
+function reconcileDatabaseUrlEnv(): void {
+    if (process.env.KAIROS_SKIP_DB_RECONCILE === "1") return;
+    const dotenvValue = readDotEnvValue("DATABASE_URL");
+    const processValue = process.env.DATABASE_URL;
+    if (!dotenvValue || !processValue) return;
+    if (dotenvValue.trim() === processValue.trim()) return;
+
+    const processTarget = getSafeDatabaseTarget(processValue);
+    const dotenvTarget = getSafeDatabaseTarget(dotenvValue);
+    const deployment = (process.env.DEPLOYMENT_ENV ?? "").trim().toLowerCase();
+    const nodeEnv = (process.env.NODE_ENV ?? "development").trim().toLowerCase();
+    const isDeployed = deployment === "staging" || deployment === "production" || nodeEnv === "production";
+
+    const message =
+        `DATABASE_URL mismatch detected. process env points to ${processTarget.host}:${processTarget.port}, ` +
+        `.env points to ${dotenvTarget.host}:${dotenvTarget.port}. ` +
+        `Refusing to silently use an unintended database.`;
+
+    if (isDeployed) {
+        throw new Error(message + " Set DEPLOYMENT_ENV/NODE_ENV and DATABASE_URL intentionally for deployed environments.");
+    }
+
+    const isTestIntentional =
+        nodeEnv === "test" ||
+        (process.env.TEST_DATABASE_URL &&
+            process.env.TEST_DATABASE_URL.trim() === processValue.trim());
+    if (isTestIntentional) {
+        console.warn(`[env] ${message} Keeping explicit test DATABASE_URL.`);
+        return;
+    }
+
+    // Dev/local: prefer .env to avoid stale inherited shell values (tsx watch/child processes).
+    process.env.DATABASE_URL = dotenvValue;
+    console.warn(
+        `[env] ${message} Using server .env DATABASE_URL for local/dev. Unset the inherited DATABASE_URL or align it to avoid confusion.`,
+    );
 }
 
 const baseSchema = z.object({
@@ -330,6 +416,7 @@ function assertStagingIsolation(env: ServerEnv): void {
  */
 export function getServerEnv(): ServerEnv {
     if (cached) return cached;
+    reconcileDatabaseUrlEnv();
 
     const parsed = baseSchema.safeParse(process.env);
     if (!parsed.success) {
