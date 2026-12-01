@@ -10,94 +10,87 @@ import {
     getEmbeddingMetadata,
 } from "./ai-config.js";
 
-const indexName = process.env.PINECONE_INDEX ?? "kairos";
+const LEGACY_INDEX_NAME = "kairos-local";
+const EXPECTED_METRIC = "cosine";
 
 let pineconeClient: Pinecone | null = null;
-let indexReady = false; // index = database
+let validatedIndexName: string | null = null;
+
+/** Index name is resolved at call time so tests and restarts can override it safely. */
+export function getPineconeIndexName(): string {
+    return process.env.PINECONE_INDEX?.trim() || "kairos";
+}
+
+/** The old 512-dimensional index is a rollback artifact and must stay read-only. */
+export function assertWritableIndexName(name: string): void {
+    if (name === LEGACY_INDEX_NAME) {
+        throw new Error(
+            `Refusing to write to rollback index "${LEGACY_INDEX_NAME}". It is 512-dimensional and must remain untouched; use a compatible ${EMBEDDING_DIMENSIONS}-dimensional index.`,
+        );
+    }
+}
+
+/** @internal Test hook for deterministic Pinecone client injection. */
+export function setPineconeClientForTests(client: Pinecone | null): void {
+    pineconeClient = client;
+    validatedIndexName = null;
+}
 
 /**
  * Returns a singleton Pinecone client.
  *
  * @throws When `PINECONE_API_KEY` is missing
  */
-function getPineconeClient() {
-    if (!process.env.PINECONE_API_KEY) {
+export function getPineconeClient(): Pinecone {
+    if (pineconeClient) return pineconeClient;
+    const apiKey = process.env.PINECONE_API_KEY;
+    if (!apiKey) {
         throw new Error("PINECONE_API_KEY is not configured");
     }
-
-    if (!pineconeClient) {
-        pineconeClient = new Pinecone({ apiKey: process.env.PINECONE_API_KEY });
-    }
-
+    pineconeClient = new Pinecone({ apiKey });
     return pineconeClient;
 }
 
 /**
- * Polls until a newly created Pinecone index reports ready status.
- *
- * @param name - Index name to wait on
- * @throws When the index is not ready after 30 attempts (~60s)
+ * Validates the configured index before any read or write. Never creates an
+ * index implicitly and never falls back to a different index.
  */
-async function waitForIndexReady(name: string) {
-    const client = getPineconeClient();
+export async function ensurePineconeIndex(): Promise<string> {
+    const name = getPineconeIndexName();
+    if (validatedIndexName === name) return name;
 
-    for (let attempt = 0; attempt < 30; attempt += 1) {
-        const description = await client.describeIndex(name);
-        if (description.status?.ready) {
-            return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+    const description = await getPineconeClient().describeIndex(name);
+    if (!description.status?.ready) {
+        throw new Error(`Pinecone index "${name}" is not ready`);
     }
-
-    throw new Error(`Pinecone index "${name}" did not become ready in time`);
-}
-
-/**
- * Ensures the Pinecone index exists and is ready (creates it on first run if missing).
- *
- * @returns Resolves when the index is available
- *
- */
-export async function ensurePineconeIndex() {
-    if (indexReady) {
-        return;
-    }
-
-    const client = getPineconeClient();
-    const indexes = await client.listIndexes();
-    const existing = indexes.indexes?.find((index) => index.name === indexName);
-
-    if (!existing) {
-        await client.createIndex({
-            name: indexName,
-            dimension: EMBEDDING_DIMENSIONS,
-            metric: "cosine",
-            spec: {
-                serverless: {
-                    cloud: "aws",
-                    region: "us-east-1",
-                },
-            },
-        });
-        await waitForIndexReady(indexName);
-    } else if (existing.dimension && existing.dimension !== EMBEDDING_DIMENSIONS) {
+    if (description.dimension !== EMBEDDING_DIMENSIONS) {
         throw new Error(
-            `Pinecone index "${indexName}" has ${existing.dimension} dimensions but ${EMBEDDING_MODEL} requires ${EMBEDDING_DIMENSIONS}. Set PINECONE_INDEX to a dedicated index for this embedding model and re-import sources.`,
+            `Pinecone index "${name}" has ${description.dimension} dimensions but ${EMBEDDING_MODEL} requires ${EMBEDDING_DIMENSIONS}. Set PINECONE_INDEX to a dedicated index for this embedding model and reindex sources.`,
+        );
+    }
+    if (description.metric !== EXPECTED_METRIC) {
+        throw new Error(
+            `Pinecone index "${name}" uses metric "${description.metric}"; expected "${EXPECTED_METRIC}".`,
         );
     }
 
-    indexReady = true;
+    validatedIndexName = name;
+    return name;
+}
+
+async function getWritablePineconeIndex(): Promise<Index> {
+    const name = getPineconeIndexName();
+    assertWritableIndexName(name);
+    await ensurePineconeIndex();
+    return getPineconeClient().index({ name });
 }
 
 /**
- * Returns the configured Pinecone index handle.
- *
- * @returns Pinecone `Index` instance
- *
+ * Returns the configured Pinecone index handle after fail-closed validation.
  */
 export async function getPineconeIndex(): Promise<Index> {
-    await ensurePineconeIndex();
-    return getPineconeClient().index({ name: indexName });
+    const name = await ensurePineconeIndex();
+    return getPineconeClient().index({ name });
 }
 
 /**
@@ -169,7 +162,7 @@ export async function upsertSourceVectors(
         return;
     }
 
-    const index = await getPineconeIndex();
+    const index = await getWritablePineconeIndex();
     const namespace = index.namespace(workspaceId);
 
     const batchSize = 100;
@@ -190,7 +183,7 @@ export async function deleteSourceVectors(
     workspaceId: string,
     sourceId: string,
 ) {
-    const index = await getPineconeIndex();
+    const index = await getWritablePineconeIndex();
     await deleteVectorsSafely(() =>
         index.namespace(workspaceId).deleteMany({
             filter: { sourceId: { $eq: sourceId } },
@@ -208,7 +201,7 @@ export async function deleteSourceVectors(
  *
  */
 export async function deleteWorkspaceVectors(workspaceId: string) {
-    const index = await getPineconeIndex();
+    const index = await getWritablePineconeIndex();
     await deleteVectorsSafely(() => index.namespace(workspaceId).deleteAll());
 }
 
@@ -241,5 +234,3 @@ export async function queryWorkspaceVectors(
 
     return result.matches ?? [];
 }
-
-export { indexName as PINECONE_INDEX_NAME };

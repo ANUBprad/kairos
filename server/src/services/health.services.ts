@@ -1,6 +1,5 @@
-import { Pinecone } from "@pinecone-database/pinecone";
+import { getPineconeClient, getPineconeIndexName } from "../lib/pinecone.js";
 import prisma from "../lib/db.js";
-import { getServerEnv } from "../config/env.js";
 
 export type HealthChecks = {
     database: "ok" | "error";
@@ -33,16 +32,14 @@ export async function runHealthChecks(): Promise<{
         checks.database = "error";
     }
 
-    const env = getServerEnv();
     const apiKey = process.env.PINECONE_API_KEY;
-    const indexName = env.PINECONE_INDEX ?? process.env.PINECONE_INDEX;
+    const indexName = getPineconeIndexName();
 
     if (apiKey && indexName && !apiKey.startsWith("your_")) {
         checks.pinecone = "ok";
         try {
-            const client = new Pinecone({ apiKey });
             await withTimeout(
-                client.describeIndex(indexName),
+                getPineconeClient().describeIndex(indexName),
                 CHECK_TIMEOUT_MS,
             );
         } catch {
