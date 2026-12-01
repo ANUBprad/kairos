@@ -43,10 +43,12 @@ export const OCR_PROVIDER: AiProvider = providerFromEnv(
     CHAT_PROVIDER === "groq" ? "groq" : "groq",
 );
 
+// Developer-plan production models verified against the live Groq catalogue.
+// The previous Llama defaults are enterprise-only and unavailable on developer keys.
 export const GROQ_CHAT_MODEL =
-    process.env.GROQ_CHAT_MODEL?.trim() || "llama-3.3-70b-versatile";
+    process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-120b";
 export const GROQ_FAST_CHAT_MODEL =
-    process.env.GROQ_FAST_CHAT_MODEL?.trim() || "llama-3.1-8b-instant";
+    process.env.GROQ_FAST_CHAT_MODEL?.trim() || "openai/gpt-oss-20b";
 export const GROQ_OCR_MODEL =
     process.env.GROQ_OCR_MODEL?.trim() || "qwen/qwen3.8-27b";
 
