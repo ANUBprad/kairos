@@ -1,34 +1,31 @@
 /**
- * Gemini API Integration for Fast, Free-Tier AI Operations (Titles, Summaries, Quick Labels)
+ * Fast title generation for learning artifacts.
+ *
+ * Uses the configured Groq chat model. No Gemini/OpenAI fallback is performed;
+ * failures return the deterministic fallback title.
  */
 
+import { GROQ_FAST_CHAT_MODEL } from "./ai-config.js";
 import { logger } from "./logger.js";
 
-// Gemini accepts the key in a header. Keeping it out of the URL prevents the
-// credential from appearing in proxy logs, error strings and task history.
-const GEMINI_TIMEOUT_MS = 15_000;
+const GROQ_TITLE_TIMEOUT_MS = 15_000;
 
-function geminiHeaders(apiKey: string): Record<string, string> {
+function groqHeaders(apiKey: string): Record<string, string> {
     return {
         "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
+        Authorization: `Bearer ${apiKey}`,
     };
 }
 
 /**
- * Generates a descriptive, context-aware title (3-7 words) for a learning artifact using Google Gemini 2.5 Flash API.
- *
- * @param artifactType - Type of artifact (e.g. SUMMARY, QUIZ, MINDMAP, PODCAST)
- * @param sourceText - Excerpt of source text content
- * @param fallbackTitle - Optional default title if Gemini is unavailable
- * @returns Cleaned title string
+ * Generates a descriptive, context-aware title (3-7 words) for a learning artifact.
  */
-export async function generateArtifactTitleWithGemini(
+export async function generateArtifactTitle(
     artifactType: string,
     sourceText: string,
     fallbackTitle?: string,
 ): Promise<string> {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GROQ_API_KEY?.trim();
     const typeLabel =
         {
             SUMMARY: "Summary",
@@ -43,89 +40,64 @@ export async function generateArtifactTitleWithGemini(
     const defaultFallback =
         fallbackTitle || `${typeLabel} · ${new Date().toLocaleDateString()}`;
 
-    if (!apiKey || !sourceText || !sourceText.trim()) {
+    if (!apiKey || !sourceText?.trim()) {
         return defaultFallback;
     }
 
+    const prompt = [
+        "You are a concise, smart title generator for an AI learning workbench.",
+        `The user is creating a "${typeLabel}" artifact from their study materials.`,
+        "Generate a specific, descriptive, and engaging title (3 to 7 words max) that accurately reflects the core subject/topic of the source content.",
+        "Guidelines:",
+        "- Be specific to the subject.",
+        "- Do NOT wrap in quotation marks.",
+        '- Do NOT include words like "Title:", "A Summary of", or markdown asterisks.',
+        "- Return ONLY the clean, raw title string.",
+        "",
+        "Source Excerpt:",
+        sourceText.slice(0, 5000),
+    ].join("\n");
+
     try {
-        const prompt = [
-            `You are a concise, smart title generator for an AI learning workbench.`,
-            `The user is creating a "${typeLabel}" artifact from their study materials.`,
-            `Generate a specific, descriptive, and engaging title (3 to 7 words max) that accurately reflects the core subject/topic of the source content.`,
-            `Guidelines:`,
-            `- Be specific to the subject (e.g., "Transformer Architecture & Attention Mechanisms", "Express.js REST APIs & Middleware", "Cellular Respiration & ATP Cycle")`,
-            `- Do NOT wrap in quotation marks.`,
-            `- Do NOT include words like "Title:", "A Summary of", or markdown asterisks.`,
-            `- Return ONLY the clean, raw title string.`,
-            ``,
-            `Source Excerpt:`,
-            sourceText.slice(0, 5000),
-        ].join("\n");
+        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: groqHeaders(apiKey),
+            signal: AbortSignal.timeout(GROQ_TITLE_TIMEOUT_MS),
+            body: JSON.stringify({
+                model: GROQ_FAST_CHAT_MODEL,
+                messages: [{ role: "user", content: prompt }],
+                temperature: 0.2,
+                max_tokens: 80,
+            }),
+        });
 
-        // Use currently available Gemini Flash models with a capacity fallback.
-        const models = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
-
-        for (const model of models) {
-            try {
-                const response = await fetch(
-                    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-                    {
-                        method: "POST",
-                        headers: geminiHeaders(apiKey),
-                        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-                        body: JSON.stringify({
-                            contents: [{ parts: [{ text: prompt }] }],
-                            generationConfig: {
-                                temperature: 0.2,
-                                maxOutputTokens: 250,
-                            },
-                        }),
-                    },
-                );
-
-                if (response.ok) {
-                    const data = (await response.json()) as {
-                        candidates?: Array<{
-                            content?: {
-                                parts?: Array<{ text?: string }>;
-                            };
-                        }>;
-                    };
-
-                    const parts = data?.candidates?.[0]?.content?.parts || [];
-                    // Find first non-empty text part
-                    const text = parts
-                        .map((p) => p.text || "")
-                        .join(" ")
-                        .trim();
-
-                    if (text) {
-                        // Clean up quotes, markdown asterisks, or unwanted prefixes
-                        const clean = text
-                            .replace(/^["'`]|["'`]$/g, "")
-                            .replace(/^\*\*|\*\*$/g, "")
-                            .replace(/^Title:\s*/i, "")
-                            .trim();
-                        if (clean.length > 2) {
-                            return clean;
-                        }
-                    }
-                } else {
-                    logger.warn(`Gemini model ${model} request failed`, {
-                        status: response.status,
-                    });
-                }
-            } catch (modelErr) {
-                logger.warn(`Gemini model ${model} request error`, {
-                    error: modelErr instanceof Error ? modelErr.name : "UnknownError",
-                });
-            }
+        if (!response.ok) {
+            logger.warn("Groq title generation request failed", {
+                status: response.status,
+                model: GROQ_FAST_CHAT_MODEL,
+            });
+            return defaultFallback;
         }
+
+        const data = (await response.json()) as {
+            choices?: Array<{ message?: { content?: string | null } }>;
+        };
+        const text = data.choices?.[0]?.message?.content?.trim() ?? "";
+        if (!text) return defaultFallback;
+
+        const clean = text
+            .replace(/^["'`]|["'`]$/g, "")
+            .replace(/^\*\*|\*\*$/g, "")
+            .replace(/^Title:\s*/i, "")
+            .trim();
+        return clean.length > 2 ? clean : defaultFallback;
     } catch (error) {
-        logger.warn("Gemini title generation failed", {
+        logger.warn("Groq title generation failed", {
             error: error instanceof Error ? error.name : "UnknownError",
         });
+        return defaultFallback;
     }
-
-    return defaultFallback;
 }
+
+/** @deprecated Use generateArtifactTitle. Kept as a temporary compatibility alias. */
+export const generateArtifactTitleWithGemini = generateArtifactTitle;

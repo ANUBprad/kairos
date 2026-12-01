@@ -18,11 +18,17 @@ const ENV_KEYS = [
     "GITHUB_INTEGRATION_CLIENT_SECRET",
     "GITHUB_INTEGRATION_REDIRECT_URI",
     "OAUTH_STATE_SECRET",
+    "GROQ_API_KEY",
     "OPENAI_API_KEY",
     "GEMINI_API_KEY",
     "CHAT_PROVIDER",
     "EMBEDDING_PROVIDER",
     "OCR_PROVIDER",
+    "GROQ_CHAT_MODEL",
+    "GROQ_FAST_CHAT_MODEL",
+    "GROQ_OCR_MODEL",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_EMBEDDING_MODEL",
     "GEMINI_CHAT_MODEL",
     "GEMINI_SECONDARY_CHAT_MODEL",
     "GEMINI_OCR_MODEL",
@@ -88,7 +94,7 @@ function validStagingEnv(): Record<string, string> {
         GITHUB_INTEGRATION_CLIENT_SECRET: "staging-github-integration-secret",
         GITHUB_INTEGRATION_REDIRECT_URI: "https://api-staging.example.test/api/integrations/github/callback",
         OAUTH_STATE_SECRET: "staging-oauth-state-32-chars-minimum",
-        GEMINI_API_KEY: "AIza-staging-only",
+        GROQ_API_KEY: "gsk_staging_only",
         PINECONE_API_KEY: "pc-staging-only",
         PINECONE_INDEX: "kairos-staging",
         CLOUDINARY_CLOUD_NAME: "kairos-staging-uploads",
@@ -294,20 +300,22 @@ describe("getServerEnv", () => {
         }
     });
 
-    it("defaults to Gemini and requires only credentials for active providers", async () => {
+    it("defaults to Groq chat/OCR and Ollama embeddings, requiring only active credentials", async () => {
         try {
             setEnv(validStagingEnv());
             const { getServerEnv } = await envModule();
-            assert.equal(getServerEnv().CHAT_PROVIDER, "gemini");
-            assert.equal(getServerEnv().EMBEDDING_PROVIDER, "gemini");
+            assert.equal(getServerEnv().CHAT_PROVIDER, "groq");
+            assert.equal(getServerEnv().EMBEDDING_PROVIDER, "ollama");
+            assert.equal(getServerEnv().OCR_PROVIDER, undefined); // defaults to chat provider at runtime
 
-            setEnv({ ...validStagingEnv(), GEMINI_API_KEY: undefined });
+            setEnv({ ...validStagingEnv(), GROQ_API_KEY: undefined });
             const { getServerEnv: getEnv2 } = await envModule();
-            assert.throws(() => getEnv2(), /GEMINI_API_KEY/);
+            assert.throws(() => getEnv2(), /GROQ_API_KEY/);
 
+            // Legacy explicit providers are allowed only when explicitly configured.
             setEnv({
                 ...validStagingEnv(),
-                GEMINI_API_KEY: undefined,
+                GROQ_API_KEY: undefined,
                 CHAT_PROVIDER: "openai",
                 EMBEDDING_PROVIDER: "openai",
                 OCR_PROVIDER: "openai",
@@ -315,6 +323,7 @@ describe("getServerEnv", () => {
             });
             const { getServerEnv: getEnv3 } = await envModule();
             assert.equal(getEnv3().CHAT_PROVIDER, "openai");
+            assert.equal(getEnv3().EMBEDDING_PROVIDER, "openai");
         } finally {
             restoreEnv();
         }
@@ -322,11 +331,11 @@ describe("getServerEnv", () => {
 
     it("rejects unsupported providers and embedding dimensions", async () => {
         try {
-            setEnv({ ...validStagingEnv(), CHAT_PROVIDER: "groq" });
+            setEnv({ ...validStagingEnv(), CHAT_PROVIDER: "invalid-provider" as any });
             const { getServerEnv } = await envModule();
             assert.throws(() => getServerEnv(), /CHAT_PROVIDER/);
 
-            setEnv({ ...validStagingEnv(), EMBEDDING_DIMENSIONS: "4096" });
+            setEnv({ ...validStagingEnv(), EMBEDDING_PROVIDER: "gemini", EMBEDDING_DIMENSIONS: "4096" });
             const { getServerEnv: getEnv2 } = await envModule();
             assert.throws(() => getEnv2(), /3072 or less/);
 

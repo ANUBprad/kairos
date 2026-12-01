@@ -44,7 +44,7 @@ import {
     refundChargeInTransaction,
 } from "./credit.services.js";
 
-import { generateArtifactTitleWithGemini } from "../lib/gemini.js";
+import { generateArtifactTitle } from "../lib/gemini.js";
 import type { CreateArtifactInput } from "../validators/artifact.validator.js";
 
 const ARTIFACT_LEASE_MS = 15 * 60 * 1000;
@@ -256,7 +256,7 @@ export async function createArtifactForWorkspace(
 
     const title =
         input.title?.trim() ||
-        (await generateArtifactTitleWithGemini(input.type, context.text));
+        (await generateArtifactTitle(input.type, context.text));
 
     const artifactId = randomUUID();
     const chargeIdempotencyKey = `artifact-charge:${artifactId}`;
@@ -422,7 +422,7 @@ export async function processArtifactById(
                 if (artifactType === "PODCAST" && (content as Record<string, unknown>)?.topic) {
                     finalTitle = String((content as Record<string, unknown>).topic);
                 } else {
-                    finalTitle = await generateArtifactTitleWithGemini(
+                    finalTitle = await generateArtifactTitle(
                         artifactType,
                         context.text,
                         artifact.title,

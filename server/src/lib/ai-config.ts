@@ -1,13 +1,19 @@
-export type AiProvider = "gemini" | "openai";
+export type AiProvider = "groq" | "gemini" | "openai" | "ollama";
 
 function providerFromEnv(
     value: string | undefined,
     fallback: AiProvider,
 ): AiProvider {
     const normalized = value?.trim().toLowerCase();
-    return normalized === "gemini" || normalized === "openai"
-        ? normalized
-        : fallback;
+    if (
+        normalized === "groq" ||
+        normalized === "gemini" ||
+        normalized === "openai" ||
+        normalized === "ollama"
+    ) {
+        return normalized;
+    }
+    return fallback;
 }
 
 function dimensionsFromEnv(): number {
@@ -15,24 +21,37 @@ function dimensionsFromEnv(): number {
     return Number.isInteger(parsed) && parsed > 0 ? parsed : 512;
 }
 
-/** Provider used for chat streaming, artifacts, summaries and podcast turns. */
+/** Provider used for chat streaming, artifacts, summaries and prompt enhancement. */
 export const CHAT_PROVIDER: AiProvider = providerFromEnv(
     process.env.CHAT_PROVIDER,
-    "gemini",
+    "groq",
 );
 
-/** Provider used for RAG document and query embeddings. */
+/**
+ * Provider used for RAG document and query embeddings.
+ * Groq does not currently expose an embeddings endpoint; Ollama is the
+ * preferred local alternative. Gemini/OpenAI are not used as implicit defaults.
+ */
 export const EMBEDDING_PROVIDER: AiProvider = providerFromEnv(
     process.env.EMBEDDING_PROVIDER,
-    "gemini",
+    "ollama",
 );
 
-/** Provider used for image OCR. Defaults to the chat provider. */
+/** Provider used for image OCR. Defaults to the chat provider when supported. */
 export const OCR_PROVIDER: AiProvider = providerFromEnv(
     process.env.OCR_PROVIDER,
-    CHAT_PROVIDER,
+    CHAT_PROVIDER === "groq" ? "groq" : "groq",
 );
 
+export const GROQ_CHAT_MODEL =
+    process.env.GROQ_CHAT_MODEL?.trim() || "llama-3.3-70b-versatile";
+export const GROQ_FAST_CHAT_MODEL =
+    process.env.GROQ_FAST_CHAT_MODEL?.trim() || "llama-3.1-8b-instant";
+export const GROQ_OCR_MODEL =
+    process.env.GROQ_OCR_MODEL?.trim() || "qwen/qwen3.8-27b";
+
+// Legacy model env vars are still read so existing deployments can be audited,
+// but they are not used as implicit defaults/fallbacks for Groq-configured runs.
 export const GEMINI_CHAT_MODEL =
     process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-3.6-flash";
 export const GEMINI_SECONDARY_CHAT_MODEL =
@@ -51,6 +70,15 @@ export const OPENAI_OCR_MODEL =
 export const OPENAI_EMBEDDING_MODEL =
     process.env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small";
 
+export const OLLAMA_BASE_URL =
+    process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434";
+export const OLLAMA_EMBEDDING_MODEL =
+    process.env.OLLAMA_EMBEDDING_MODEL?.trim() || "nomic-embed-text";
+
+export const GROQ_CHAT_MODELS = [
+    GROQ_CHAT_MODEL,
+    GROQ_FAST_CHAT_MODEL,
+] as const;
 export const GEMINI_CHAT_MODELS = [
     GEMINI_CHAT_MODEL,
     GEMINI_SECONDARY_CHAT_MODEL,
@@ -60,37 +88,52 @@ export const OPENAI_CHAT_MODELS = [
     OPENAI_PRO_CHAT_MODEL,
 ] as const;
 
-/** All model ids accepted by request validators. The active provider maps them at runtime. */
+/** All model ids accepted by request validators. Legacy ids remain mappable. */
 export const CHAT_MODELS = [
+    ...GROQ_CHAT_MODELS,
     ...GEMINI_CHAT_MODELS,
     ...OPENAI_CHAT_MODELS,
 ] as const;
 
 /** Effective default chat model for the configured provider. */
 export const CHAT_MODEL =
-    CHAT_PROVIDER === "gemini" ? GEMINI_CHAT_MODEL : OPENAI_CHAT_MODEL;
+    CHAT_PROVIDER === "groq"
+        ? GROQ_CHAT_MODEL
+        : CHAT_PROVIDER === "openai"
+          ? OPENAI_CHAT_MODEL
+          : GEMINI_CHAT_MODEL;
 
 /** Effective vision model for image OCR. */
 export const OCR_VISION_MODEL =
-    OCR_PROVIDER === "gemini" ? GEMINI_OCR_MODEL : OPENAI_OCR_MODEL;
+    OCR_PROVIDER === "groq"
+        ? GROQ_OCR_MODEL
+        : OCR_PROVIDER === "openai"
+          ? OPENAI_OCR_MODEL
+          : GEMINI_OCR_MODEL;
 
 /** Effective embedding model for RAG indexing and queries. */
 export const EMBEDDING_MODEL =
-    EMBEDDING_PROVIDER === "gemini"
-        ? GEMINI_EMBEDDING_MODEL
-        : OPENAI_EMBEDDING_MODEL;
+    EMBEDDING_PROVIDER === "ollama"
+        ? OLLAMA_EMBEDDING_MODEL
+        : EMBEDDING_PROVIDER === "openai"
+          ? OPENAI_EMBEDDING_MODEL
+          : GEMINI_EMBEDDING_MODEL;
 
 /** Vector dimension count — must match the Pinecone index configuration. */
 export const EMBEDDING_DIMENSIONS = dimensionsFromEnv();
 
 /**
  * Resolves a client/workspace model id against the active provider.
- * Legacy ids from the other provider fall back to the configured default so
+ * Legacy ids from other providers fall back to the configured default so
  * existing workspace preferences keep working after a provider switch.
  */
 export function resolveChatModelId(requested?: string): string {
     const allowed: readonly string[] =
-        CHAT_PROVIDER === "gemini" ? GEMINI_CHAT_MODELS : OPENAI_CHAT_MODELS;
+        CHAT_PROVIDER === "groq"
+            ? GROQ_CHAT_MODELS
+            : CHAT_PROVIDER === "openai"
+              ? OPENAI_CHAT_MODELS
+              : GEMINI_CHAT_MODELS;
     return requested && allowed.includes(requested) ? requested : CHAT_MODEL;
 }
 

@@ -1,212 +1,157 @@
-import OpenAI from "openai";
-import {
-    GEMINI_OCR_MODEL,
-    OCR_PROVIDER,
-    OPENAI_OCR_MODEL,
-} from "../ai-config.js";
+import { GROQ_OCR_MODEL, OCR_PROVIDER } from "../ai-config.js";
 import { getSignedCloudinaryDownloadUrl } from "../cloudinary.js";
 import { providerFetch } from "../provider-http.js";
 import { safeFetchBuffer } from "../safe-fetch.js";
-
-let client: OpenAI | null = null;
-
-function getClient() {
-    const apiKey = process.env.OPENAI_API_KEY?.trim();
-    if (!apiKey) {
-        throw new Error(
-            "OPENAI_API_KEY is not configured. Set OCR_PROVIDER=gemini with GEMINI_API_KEY, or configure an OpenAI key.",
-        );
-    }
-
-    if (!client) {
-        client = new OpenAI({ apiKey });
-    }
-
-    return client;
-}
 
 const OCR_INSTRUCTIONS = `You extract information from images for a research notebook used in Q&A.
 
 Return plain text (markdown lists/headings allowed).
 - Transcribe all readable text verbatim, preserving structure.
 - For charts, diagrams, slides, or UI screenshots, describe labels, axes, and relationships clearly.
-- For photos with little text, describe subjects and details someone might ask about.
-- Do not wrap the answer in code fences.`;
+- For photos, explain the key visual content relevant to understanding.
+- Do not wrap the whole answer in a code fence.
+- If no text or useful visual information exists, say: "No readable text or visual information found in this image."`;
+
+const GROQ_OCR_TIMEOUT_MS = 60_000;
 
 export type ImageOcrResult = {
     text: string;
-    model: string;
+    model?: string;
 };
 
-function summarizeProviderError(body: string): string {
-    const compact = body.replace(/\s+/g, " ").trim();
-    return compact.length > 400 ? `${compact.slice(0, 400)}…` : compact || "no response body";
+export class ImageOcrError extends Error {
+    code: "CONFIGURATION" | "UNAVAILABLE" | "PROVIDER" | "UNSUPPORTED";
+
+    constructor(
+        message: string,
+        code: "CONFIGURATION" | "UNAVAILABLE" | "PROVIDER" | "UNSUPPORTED",
+        cause?: unknown,
+    ) {
+        super(message, { cause });
+        this.name = "ImageOcrError";
+        this.code = code;
+    }
 }
 
-async function runGeminiOcr(
-    buffer: Buffer,
-    mimeType: string,
-): Promise<ImageOcrResult> {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+function toDataUrl(buffer: Buffer, mimeType: string): string {
+    const safeMime = mimeType || "image/png";
+    return `data:${safeMime};base64,${buffer.toString("base64")}`;
+}
+
+async function downloadImage(
+    fileUrl: string,
+    publicId?: string,
+): Promise<{ buffer: Buffer; mimeType: string }> {
+    try {
+        const result = await safeFetchBuffer(fileUrl, {
+            timeoutMs: 20_000,
+            maxBytes: 10 * 1024 * 1024,
+            allowedContentTypes: ["image/"],
+        });
+        return { buffer: result.buffer, mimeType: result.contentType };
+    } catch (error) {
+        if (!publicId) throw error;
+        const signedUrl = getSignedCloudinaryDownloadUrl(publicId, "image");
+        if (!signedUrl) throw error;
+        const result = await safeFetchBuffer(signedUrl, {
+            timeoutMs: 20_000,
+            maxBytes: 10 * 1024 * 1024,
+            allowedContentTypes: ["image/"],
+        });
+        return { buffer: result.buffer, mimeType: result.contentType };
+    }
+}
+
+async function ocrWithGroq(buffer: Buffer, mimeType: string): Promise<ImageOcrResult> {
+    const apiKey = process.env.GROQ_API_KEY?.trim();
     if (!apiKey) {
-        throw new Error(
-            "GEMINI_API_KEY is not configured. Set it to use Gemini OCR, or set OCR_PROVIDER=openai with OPENAI_API_KEY.",
+        throw new ImageOcrError(
+            "GROQ_API_KEY is not configured. Set GROQ_API_KEY to enable Groq image OCR/analysis.",
+            "CONFIGURATION",
         );
     }
 
-    const normalizedMime = mimeType.startsWith("image/") ? mimeType : "image/jpeg";
+    const dataUrl = toDataUrl(buffer, mimeType);
     const response = await providerFetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_OCR_MODEL)}:generateContent`,
+        "https://api.groq.com/openai/v1/chat/completions",
         {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                "x-goog-api-key": apiKey,
+                Authorization: `Bearer ${apiKey}`,
             },
+            signal: AbortSignal.timeout(GROQ_OCR_TIMEOUT_MS),
             body: JSON.stringify({
-                contents: [
+                model: GROQ_OCR_MODEL,
+                temperature: 0.1,
+                max_completion_tokens: 2048,
+                messages: [
                     {
-                        parts: [
-                            { text: OCR_INSTRUCTIONS },
+                        role: "user",
+                        content: [
+                            { type: "text", text: OCR_INSTRUCTIONS },
                             {
-                                inline_data: {
-                                    mime_type: normalizedMime,
-                                    data: buffer.toString("base64"),
-                                },
+                                type: "image_url",
+                                image_url: { url: dataUrl },
                             },
                         ],
                     },
                 ],
-                generationConfig: {
-                    temperature: 0.1,
-                    maxOutputTokens: 4096,
-                },
             }),
         },
     );
 
     if (!response.ok) {
-        const detail = summarizeProviderError(await response.text());
-        if (response.status === 429 || /quota|rate limit/i.test(detail)) {
-            throw new Error(
-                `Gemini OCR quota or rate limit reached (${response.status}): ${detail}`,
-            );
-        }
-        throw new Error(`Gemini OCR request failed (${response.status}): ${detail}`);
+        const safeDetail =
+            response.status === 401 || response.status === 403
+                ? "Check GROQ_API_KEY."
+                : response.status === 429
+                  ? "Groq rate limit reached. Try again shortly."
+                  : response.status >= 500
+                    ? "Groq OCR is temporarily unavailable. Try again shortly."
+                    : "Groq OCR could not process this image.";
+        throw new ImageOcrError(
+            `Groq image OCR failed (${response.status}): ${safeDetail}`,
+            response.status === 429 || response.status >= 500 ? "UNAVAILABLE" : "PROVIDER",
+        );
     }
 
     const payload = (await response.json()) as {
-        candidates?: Array<{
-            content?: { parts?: Array<{ text?: string }> };
-        }>;
+        choices?: Array<{ message?: { content?: string | null } }>;
     };
-    const text = (payload.candidates?.[0]?.content?.parts ?? [])
-        .map((part) => part.text ?? "")
-        .join("\n")
-        .trim();
-
-    if (!text) {
-        throw new Error("No text or description could be extracted from the image");
-    }
-
-    return { text, model: GEMINI_OCR_MODEL };
+    const text = payload.choices?.[0]?.message?.content?.trim() ?? "";
+    return { text, model: GROQ_OCR_MODEL };
 }
 
-async function runVisionOcr(imageUrl: string): Promise<ImageOcrResult> {
-    const response = await getClient().chat.completions.create({
-        model: OPENAI_OCR_MODEL,
-        temperature: 0.1,
-        max_tokens: 4096,
-        messages: [
-            {
-                role: "user",
-                content: [
-                    { type: "text", text: OCR_INSTRUCTIONS },
-                    {
-                        type: "image_url",
-                        image_url: { url: imageUrl, detail: "high" },
-                    },
-                ],
-            },
-        ],
-    });
-
-    const text = response.choices[0]?.message?.content?.trim() ?? "";
-
-    if (!text) {
-        throw new Error("No text or description could be extracted from the image");
+function assertGroqOcrProvider(): void {
+    if (OCR_PROVIDER === "gemini" || OCR_PROVIDER === "openai") {
+        throw new ImageOcrError(
+            `OCR_PROVIDER="${OCR_PROVIDER}" is disabled for this Groq-first migration. Use OCR_PROVIDER=groq with GROQ_API_KEY.`,
+            "CONFIGURATION",
+        );
     }
-
-    return { text, model: OPENAI_OCR_MODEL };
+    if (OCR_PROVIDER !== "groq") {
+        throw new ImageOcrError(
+            `Unsupported OCR_PROVIDER "${String(OCR_PROVIDER)}". Use OCR_PROVIDER=groq.`,
+            "CONFIGURATION",
+        );
+    }
 }
 
-/**
- * OCR / describe an image from an in-memory buffer using the configured vision provider.
- */
 export async function extractTextFromImageBuffer(
     buffer: Buffer,
     mimeType: string,
 ): Promise<ImageOcrResult> {
-    const normalizedMime =
-        mimeType?.startsWith("image/") ? mimeType : "image/jpeg";
-
-    if (OCR_PROVIDER === "gemini") {
-        return runGeminiOcr(buffer, normalizedMime);
-    }
-
-    const dataUrl = `data:${normalizedMime};base64,${buffer.toString("base64")}`;
-    return runVisionOcr(dataUrl);
+    assertGroqOcrProvider();
+    return ocrWithGroq(buffer, mimeType);
 }
 
-async function downloadImage(url: string) {
-    const { buffer, contentType } = await safeFetchBuffer(url, {
-        maxBytes: 15 * 1024 * 1024,
-        timeoutMs: 20_000,
-        allowedContentTypes: ["image/"],
-    });
-    return {
-        buffer,
-        contentType: contentType.startsWith("image/") ? contentType : "image/jpeg",
-    };
-}
-
-/**
- * Downloads an image from Cloudinary (with signed URL fallback) and runs vision OCR.
- */
 export async function extractTextFromCloudinaryImage(input: {
     fileUrl: string;
     publicId?: string;
     mimeType?: string;
 }): Promise<ImageOcrResult> {
-    try {
-        const { buffer, contentType } = await downloadImage(input.fileUrl);
-        return extractTextFromImageBuffer(
-            buffer,
-            input.mimeType ?? contentType,
-        );
-    } catch (error) {
-        const isUnauthorized =
-            error instanceof Error && error.message.includes("(401)");
-
-        if (!isUnauthorized || !input.publicId) {
-            throw error;
-        }
-
-        const signedUrl = getSignedCloudinaryDownloadUrl(
-            input.publicId,
-            "image",
-        );
-
-        if (!signedUrl) {
-            throw new Error(
-                "Image download requires authentication. Add CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET, or re-upload the image.",
-            );
-        }
-
-        const { buffer, contentType } = await downloadImage(signedUrl);
-        return extractTextFromImageBuffer(
-            buffer,
-            input.mimeType ?? contentType,
-        );
-    }
+    assertGroqOcrProvider();
+    const { buffer, mimeType } = await downloadImage(input.fileUrl, input.publicId);
+    return ocrWithGroq(buffer, mimeType);
 }

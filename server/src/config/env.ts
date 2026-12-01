@@ -31,11 +31,17 @@ const baseSchema = z.object({
     GITHUB_INTEGRATION_CLIENT_ID: z.string().optional(),
     GITHUB_INTEGRATION_CLIENT_SECRET: z.string().optional(),
     GITHUB_INTEGRATION_REDIRECT_URI: z.string().url().optional(),
+    GROQ_API_KEY: z.string().optional(),
     OPENAI_API_KEY: z.string().optional(),
     GEMINI_API_KEY: z.string().optional(),
-    CHAT_PROVIDER: z.enum(["gemini", "openai"]).default("gemini"),
-    EMBEDDING_PROVIDER: z.enum(["gemini", "openai"]).default("gemini"),
-    OCR_PROVIDER: z.enum(["gemini", "openai"]).optional(),
+    CHAT_PROVIDER: z.enum(["groq", "gemini", "openai"]).default("groq"),
+    EMBEDDING_PROVIDER: z.enum(["ollama", "gemini", "openai"]).default("ollama"),
+    OCR_PROVIDER: z.enum(["groq", "gemini", "openai"]).optional(),
+    GROQ_CHAT_MODEL: z.string().min(1).optional(),
+    GROQ_FAST_CHAT_MODEL: z.string().min(1).optional(),
+    GROQ_OCR_MODEL: z.string().min(1).optional(),
+    OLLAMA_BASE_URL: z.string().url().optional(),
+    OLLAMA_EMBEDDING_MODEL: z.string().min(1).optional(),
     GEMINI_CHAT_MODEL: z.string().min(1).optional(),
     GEMINI_SECONDARY_CHAT_MODEL: z.string().min(1).optional(),
     GEMINI_OCR_MODEL: z.string().min(1).optional(),
@@ -113,7 +119,7 @@ function forbiddenEndpoints(env: ServerEnv): string[] {
         .filter(Boolean);
 }
 
-function activeAiProviders(env: ServerEnv): Set<"gemini" | "openai"> {
+function activeAiProviders(env: ServerEnv): Set<"groq" | "gemini" | "openai" | "ollama"> {
     return new Set([
         env.CHAT_PROVIDER,
         env.EMBEDDING_PROVIDER,
@@ -121,9 +127,12 @@ function activeAiProviders(env: ServerEnv): Set<"gemini" | "openai"> {
     ]);
 }
 
-function requiredAiCredentials(env: ServerEnv): ("GEMINI_API_KEY" | "OPENAI_API_KEY")[] {
+function requiredAiCredentials(
+    env: ServerEnv,
+): ("GROQ_API_KEY" | "GEMINI_API_KEY" | "OPENAI_API_KEY")[] {
     const providers = activeAiProviders(env);
-    const keys: ("GEMINI_API_KEY" | "OPENAI_API_KEY")[] = [];
+    const keys: ("GROQ_API_KEY" | "GEMINI_API_KEY" | "OPENAI_API_KEY")[] = [];
+    if (providers.has("groq")) keys.push("GROQ_API_KEY");
     if (providers.has("gemini")) keys.push("GEMINI_API_KEY");
     if (providers.has("openai")) keys.push("OPENAI_API_KEY");
     return keys;
@@ -131,6 +140,19 @@ function requiredAiCredentials(env: ServerEnv): ("GEMINI_API_KEY" | "OPENAI_API_
 
 /** Rejects unsupported embedding model/dimension combinations before startup. */
 function assertEmbeddingConfig(env: ServerEnv): void {
+    if (env.EMBEDDING_PROVIDER === "ollama") {
+        const model = env.OLLAMA_EMBEDDING_MODEL?.trim() || "nomic-embed-text";
+        if (!model) {
+            throw new Error(
+                "OLLAMA_EMBEDDING_MODEL is required when EMBEDDING_PROVIDER=ollama.",
+            );
+        }
+        // Ollama models have model-specific dimensions; we only enforce the
+        // configured dimension is positive (schema) and warn at runtime through
+        // identity checks. Common: nomic-embed-text=768, mxbai-embed-large=1024.
+        return;
+    }
+
     if (env.EMBEDDING_PROVIDER === "gemini") {
         const model = env.GEMINI_EMBEDDING_MODEL?.trim() || "gemini-embedding-001";
         if (!/^gemini-embedding/.test(model)) {
@@ -146,17 +168,24 @@ function assertEmbeddingConfig(env: ServerEnv): void {
         return;
     }
 
-    const model = env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small";
-    if (!model.startsWith("text-embedding-")) {
-        throw new Error(
-            `Unsupported OPENAI_EMBEDDING_MODEL "${model}". Use an OpenAI text-embedding model.`,
-        );
+    if (env.EMBEDDING_PROVIDER === "openai") {
+        const model = env.OPENAI_EMBEDDING_MODEL?.trim() || "text-embedding-3-small";
+        if (!model.startsWith("text-embedding-")) {
+            throw new Error(
+                `Unsupported OPENAI_EMBEDDING_MODEL "${model}". Use an OpenAI text-embedding model.`,
+            );
+        }
+        if (env.EMBEDDING_DIMENSIONS > 1536) {
+            throw new Error(
+                "EMBEDDING_DIMENSIONS must be 1536 or less for OpenAI text-embedding-3 models.",
+            );
+        }
+        return;
     }
-    if (env.EMBEDDING_DIMENSIONS > 1536) {
-        throw new Error(
-            "EMBEDDING_DIMENSIONS must be 1536 or less for OpenAI text-embedding-3 models.",
-        );
-    }
+
+    throw new Error(
+        `Unsupported EMBEDDING_PROVIDER "${String(env.EMBEDDING_PROVIDER)}". Groq does not provide embeddings; use EMBEDDING_PROVIDER=ollama for local embeddings.`,
+    );
 }
 
 function assertStagingIsolation(env: ServerEnv): void {

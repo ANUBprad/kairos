@@ -2,11 +2,11 @@ import "dotenv/config";
 import prisma from "../src/lib/db.js";
 
 import { gatherSourceContext } from "../src/services/artifact-generation.services.js";
-import { generateArtifactTitleWithGemini } from "../src/lib/gemini.js";
+import { generateArtifactTitle } from "../src/lib/gemini.js";
 
 
 async function backfillArtifactTitles() {
-    console.log("Starting artifact title backfill with Gemini AI...");
+    console.log("Starting artifact title backfill with configured AI provider...");
 
     const artifacts = await prisma.learningArtifact.findMany({
         orderBy: { createdAt: "desc" },
@@ -32,7 +32,7 @@ async function backfillArtifactTitles() {
                     artifact.sourceIds,
                 );
 
-                const newTitle = await generateArtifactTitleWithGemini(
+                const newTitle = await generateArtifactTitle(
                     artifact.type,
                     context.text,
                 );

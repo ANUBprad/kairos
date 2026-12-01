@@ -1,8 +1,7 @@
 import { extractText, getDocumentProxy } from "unpdf";
 import { ValidationError } from "../../types/app-error.js";
-import { GEMINI_OCR_MODEL, OCR_PROVIDER } from "../ai-config.js";
+import { OCR_PROVIDER } from "../ai-config.js";
 import { getSignedCloudinaryDownloadUrl } from "../cloudinary.js";
-import { providerFetch } from "../provider-http.js";
 import { safeFetchBuffer } from "../safe-fetch.js";
 
 
@@ -16,8 +15,9 @@ export type PdfExtractResult = {
 
 /**
  * Scanned-page OCR is injectable so ingestion can be tested without a live
- * provider. The production implementation reuses the configured Gemini OCR
- * provider and model (the same OCR path used for images).
+ * provider. The production implementation uses the configured OCR provider.
+ * Groq vision currently supports image inputs; direct scanned-PDF OCR is not
+ * silently routed to Gemini/OpenAI.
  */
 export type PdfOcr = (buffer: Buffer) => Promise<{ text: string; model?: string }>;
 
@@ -70,108 +70,32 @@ export function classifyPdfExtractionError(error: unknown): PdfExtractionError {
     );
 }
 
-const PDF_OCR_INSTRUCTIONS =
-    "Transcribe all readable text from this PDF into plain text. Preserve headings, lists and page order. Do not wrap the answer in code fences.";
-
 /**
- * Gemini accepts PDF bytes inline, so a scanned PDF can use the same configured
- * OCR provider as images without rasterising pages on the server. Provider
- * response bodies are never logged or reflected to the caller.
+ * Scanned PDF OCR. Groq vision currently accepts image inputs; direct PDF bytes
+ * are not sent to Groq or any Gemini/OpenAI fallback. Use a text-based PDF or
+ * pre-OCR the document locally before upload.
  */
 export async function ocrScannedPdf(
-    buffer: Buffer,
+    _buffer: Buffer,
 ): Promise<{ text: string; model: string }> {
-    if (OCR_PROVIDER !== "gemini") {
+    if (OCR_PROVIDER === "gemini" || OCR_PROVIDER === "openai") {
         throw new PdfExtractionError(
             "OCR_FAILED",
-            "Scanned PDF OCR requires OCR_PROVIDER=gemini. Upload a PDF with readable text instead.",
+            `OCR_PROVIDER="${OCR_PROVIDER}" is disabled for this Groq-first migration. No Gemini/OpenAI OCR fallback is used.`,
         );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
+    if (OCR_PROVIDER === "groq") {
         throw new PdfExtractionError(
             "OCR_FAILED",
-            "This PDF has no readable text. Configure GEMINI_API_KEY and OCR_PROVIDER=gemini to enable scanned-PDF OCR, or upload a text PDF.",
+            "Scanned PDF OCR is not available through the configured Groq vision path because direct PDF input is not supported. Upload a text-based PDF, or OCR the PDF locally before uploading.",
         );
     }
 
-    let response: Awaited<ReturnType<typeof providerFetch>>;
-    try {
-        response = await providerFetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_OCR_MODEL)}:generateContent`,
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": apiKey,
-                },
-                body: JSON.stringify({
-                    contents: [
-                        {
-                            parts: [
-                                { text: PDF_OCR_INSTRUCTIONS },
-                                {
-                                    inline_data: {
-                                        mime_type: "application/pdf",
-                                        data: buffer.toString("base64"),
-                                    },
-                                },
-                            ],
-                        },
-                    ],
-                    generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
-                }),
-            },
-        );
-    } catch {
-        throw new PdfExtractionError(
-            "OCR_FAILED",
-            "Scanned PDF OCR is temporarily unavailable. Please try again.",
-        );
-    }
-
-    if (!response.ok) {
-        throw new PdfExtractionError(
-            "OCR_FAILED",
-            response.status === 429 || response.status === 503
-                ? "The OCR provider is rate limiting requests. Please try again shortly."
-                : "The OCR provider could not read this scanned PDF. Try a text-based PDF instead.",
-        );
-    }
-
-    let text = "";
-    try {
-        const payload = (await response.json()) as {
-            candidates?: Array<{
-                content?: { parts?: Array<{ text?: string }> };
-            }>;
-        };
-        text = (payload.candidates?.[0]?.content?.parts ?? [])
-            .map((part) => (typeof part.text === "string" ? part.text : ""))
-            .join("\n")
-            .trim();
-    } catch {
-        throw new PdfExtractionError(
-            "OCR_FAILED",
-            "The OCR provider returned an unreadable response. Please try again.",
-        );
-    }
-
-    if (!text) {
-        throw new PdfExtractionError(
-            "NO_TEXT",
-            "No text could be extracted from this scanned PDF.",
-        );
-    }
-    if (text.length > PDF_MAX_TEXT_CHARS) {
-        throw new PdfExtractionError(
-            "TOO_LARGE",
-            "PDF contains too much text to index. Split it into smaller documents.",
-        );
-    }
-
-    return { text, model: GEMINI_OCR_MODEL };
+    throw new PdfExtractionError(
+        "OCR_FAILED",
+        `Unsupported OCR_PROVIDER "${String(OCR_PROVIDER)}". Upload a text-based PDF.`,
+    );
 }
 
 /**
