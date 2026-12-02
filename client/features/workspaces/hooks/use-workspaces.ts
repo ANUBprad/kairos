@@ -24,10 +24,12 @@ export function useWorkspaces() {
   const workspacesQuery = useQuery({
     queryKey: ["workspaces"],
     queryFn: async () => {
-      const res = await apiFetch<any>("/api/workspaces");
+      const res = await apiFetch<unknown>("/api/workspaces");
       if (Array.isArray(res)) return res as Workspace[];
-      if (res?.data && Array.isArray(res.data)) return res.data;
-      if (res?.workspaces && Array.isArray(res.workspaces)) return res.workspaces;
+      if (typeof res !== "object" || res === null) return [];
+      const record = res as { data?: unknown; workspaces?: unknown };
+      if (Array.isArray(record.data)) return record.data as Workspace[];
+      if (Array.isArray(record.workspaces)) return record.workspaces as Workspace[];
       return [];
     },
   });

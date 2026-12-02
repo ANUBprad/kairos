@@ -4,6 +4,7 @@ import {
   type CSSProperties,
   Fragment,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { createHighlighter, type Highlighter } from "shiki";
@@ -68,14 +69,12 @@ export function useAgentCodeTokens(
     code: string;
     language: AgentCodeLanguage;
     lines: AgentCodeTokenLines;
-  } | null>(cached ? { key, code, language, lines: cached } : null);
+  } | null>(null);
 
   useEffect(() => {
-    const current = tokenCache.get(key);
-    if (current) {
-      setResult({ key, code, language, lines: current });
-      return;
-    }
+    // A cache hit is returned directly during render; only a cache miss needs
+    // an asynchronous highlight and state update.
+    if (tokenCache.has(key)) return;
 
     let cancelled = false;
     getAgentCodeHighlighter().then((highlighter) => {
@@ -104,6 +103,7 @@ export function useAgentCodeTokens(
     };
   }, [code, key, language]);
 
+  if (cached) return cached;
   if (result?.key === key) return result.lines;
   if (result?.language === language && code.startsWith(result.code)) {
     return result.lines;
@@ -144,12 +144,15 @@ export function AgentCode({
   className,
 }: AgentCodeProps) {
   const tokens = useAgentCodeTokens(code, language);
-  let offset = 0;
-  const lines = code.split("\n").map((content) => {
-    const line = { content, offset };
-    offset += content.length + 1;
-    return line;
-  });
+  const lines = useMemo(() => {
+    const result: Array<{ content: string; offset: number }> = [];
+    let offset = 0;
+    for (const content of code.split("\n")) {
+      result.push({ content, offset });
+      offset += content.length + 1;
+    }
+    return result;
+  }, [code]);
 
   return (
     <pre

@@ -84,7 +84,6 @@ export function useChat(
 
   // Switching source aborts the in-flight stream and resets any conversation
   // selected for the previous source so it can never be reused.
-  /* eslint-disable react-hooks/set-state-in-effect -- reset transcript when the source scope changes */
   useEffect(() => {
     const scope = `${workspaceId}:${activeSourceId ?? ""}`;
     if (scopeRef.current === scope) return;
@@ -102,7 +101,6 @@ export function useChat(
     queryClient.removeQueries({ queryKey: ["messages", workspaceId] });
     queryClient.invalidateQueries({ queryKey: ["conversations", workspaceId] });
   }, [workspaceId, activeSourceId, queryClient]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const deleteConversationMutation = useMutation({
     mutationFn: async (convId: string) => {

@@ -239,6 +239,7 @@ export default function DashboardPage() {
 
       {/* 4. Edit Workspace Modal */}
       <EditWorkspaceModal
+        key={editingWorkspace?.id ?? "closed"}
         workspace={editingWorkspace}
         onClose={() => setEditingWorkspace(null)}
         onSubmit={handleEditWorkspace}

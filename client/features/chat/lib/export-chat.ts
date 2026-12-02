@@ -2,10 +2,9 @@ import type { UIMessage } from "ai";
 import type { ChatCitation, ChatMessage, Conversation } from "./types";
 
 function getMessageText(message: UIMessage | ChatMessage): string {
-    if ("parts" in message && Array.isArray((message as any).parts)) {
-        return (message as any).parts
-            .filter((part: any) => part.type === "text")
-            .map((part: any) => part.text)
+    if ("parts" in message && Array.isArray(message.parts)) {
+        return message.parts
+            .flatMap((part) => (part.type === "text" ? [part.text] : []))
             .join("");
     }
 

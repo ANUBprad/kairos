@@ -40,7 +40,6 @@ export default function WorkspaceLearnPage({
 
   // Restore the same workspace-scoped single source the workspace uses. Never
   // auto-select the first source; without an explicit choice, prompt instead.
-  /* eslint-disable react-hooks/set-state-in-effect -- restore workspace-scoped selection after sources load */
   useEffect(() => {
     if (sourcesQuery.isLoading) return;
 
@@ -84,7 +83,6 @@ export default function WorkspaceLearnPage({
     activeSourceId,
     storageKey,
   ]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const activeSource =
     sources.find((source) => source.id === activeSourceId) ?? null;

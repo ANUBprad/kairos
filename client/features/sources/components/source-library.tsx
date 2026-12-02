@@ -40,7 +40,21 @@ interface SourceLibraryProps {
 
 export function SourceLibrary({ workspaceId }: SourceLibraryProps) {
   const isMobile = useIsMobile();
-  const [view, setView] = useState<"grid" | "list">("list");
+  const [viewChoice, setViewChoice] = useState<{
+    mobile: boolean;
+    value: "grid" | "list";
+  } | null>(null);
+  // The breakpoint supplies the default; a user choice is scoped to the
+  // breakpoint it was made on, so resizing resets to the default exactly like
+  // the previous effect did, without writing state during render/effect.
+  const view =
+    viewChoice?.mobile === isMobile
+      ? viewChoice.value
+      : isMobile
+        ? "list"
+        : "grid";
+  const setView = (value: "grid" | "list") =>
+    setViewChoice({ mobile: isMobile, value });
   const [addOpen, setAddOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<Source | null>(null);
   const [filters, setFilters] = useState<SourceFilters>({});
@@ -51,14 +65,6 @@ export function SourceLibrary({ workspaceId }: SourceLibraryProps) {
   const [isStatusOpen, setIsStatusOpen] = useState(false);
   const typeRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isMobile) {
-      setView("grid");
-    } else {
-      setView("list");
-    }
-  }, [isMobile]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {

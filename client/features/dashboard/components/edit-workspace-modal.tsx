@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Edit3 } from "lucide-react";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import {
@@ -23,17 +23,13 @@ export function EditWorkspaceModal({
   onSubmit,
   isUpdating,
 }: EditWorkspaceModalProps) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [icon, setIcon] = useState<string>(DEFAULT_NOTEBOOK_ICON);
-
-  useEffect(() => {
-    if (workspace) {
-      setTitle(workspace.title);
-      setDescription(workspace.description || "");
-      setIcon(workspace.icon || DEFAULT_NOTEBOOK_ICON);
-    }
-  }, [workspace]);
+  // The parent remounts this modal (via `key`) whenever a different workspace
+  // is edited, so the form initializes once from props with no sync effect.
+  const [title, setTitle] = useState(workspace?.title ?? "");
+  const [description, setDescription] = useState(workspace?.description ?? "");
+  const [icon, setIcon] = useState<string>(
+    workspace?.icon || DEFAULT_NOTEBOOK_ICON,
+  );
 
   if (!workspace) return null;
 

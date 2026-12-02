@@ -59,12 +59,15 @@ export function CodeBlock({
     () => new Set(highlightLines),
     [highlightLines],
   );
-  let offset = 0;
-  const lines = code.split("\n").map((content) => {
-    const line = { content, offset };
-    offset += content.length + 1;
-    return line;
-  });
+  const lines = useMemo(() => {
+    const result: Array<{ content: string; offset: number }> = [];
+    let offset = 0;
+    for (const content of code.split("\n")) {
+      result.push({ content, offset });
+      offset += content.length + 1;
+    }
+    return result;
+  }, [code]);
 
   useEffect(
     () => () => {

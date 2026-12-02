@@ -15,11 +15,11 @@ export default function OfflinePage() {
       </div>
 
       <h1 className="text-3xl font-bold tracking-tight mb-2">
-        You're currently offline
+        You&apos;re currently offline
       </h1>
 
       <p className="text-muted-foreground max-w-md mb-8 text-sm leading-relaxed">
-        It looks like you've lost your internet connection. Cached pages and
+        It looks like you&apos;ve lost your internet connection. Cached pages and
         previously loaded notebooks may still be available.
       </p>
 
