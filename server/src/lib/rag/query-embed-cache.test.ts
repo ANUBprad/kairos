@@ -15,6 +15,31 @@ describe("query embedding cache key", () => {
         );
     });
 
+    it("separates cached embeddings by workspace and selected source", () => {
+        const base = buildQueryEmbedCacheKey("same query", GEMINI_512, {
+            workspaceId: "workspace-a",
+            sourceId: "source-a",
+        });
+        assert.notEqual(
+            base,
+            buildQueryEmbedCacheKey("same query", GEMINI_512, {
+                workspaceId: "workspace-b",
+                sourceId: "source-a",
+            }),
+        );
+        assert.notEqual(
+            base,
+            buildQueryEmbedCacheKey("same query", GEMINI_512, {
+                workspaceId: "workspace-a",
+                sourceId: "source-b",
+            }),
+        );
+        assert.notEqual(
+            base,
+            buildQueryEmbedCacheKey("same query", GEMINI_512),
+        );
+    });
+
     it("changes when provider, model or dimensions change", () => {
         const key = buildQueryEmbedCacheKey("same query", GEMINI_512);
         assert.notEqual(

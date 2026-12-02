@@ -12,11 +12,10 @@ import {
 } from "ai";
 import { getChatModel } from "../lib/ai-model.js";
 import {
-    CHAT_MODEL,
-    CHAT_MODELS,
     CONVERSATION_SUMMARY_INTERVAL,
     RECENT_MESSAGE_WINDOW,
     RERANK_ENABLED,
+    resolveReasoningModelId,
 } from "../lib/ai-config.js";
 import { enqueueConversationSummarize } from "../lib/events/conversation-events.js";
 import {
@@ -31,6 +30,8 @@ import {
     retrieveWorkspaceContext,
 } from "../lib/rag/retrieve.js";
 import { reconcileWorkspaceCitations } from "../lib/rag/reconcile.js";
+import { resolveReasoningMode } from "../lib/rag/reasoning.js";
+import { resolveSingleSourceScope } from "../lib/rag/source-scope.js";
 import {
     createConversationRecord,
     findConversationByIdAndWorkspaceId,
@@ -70,7 +71,6 @@ import {
     type RefundChargeInput,
 } from "./credit.services.js";
 import { logger } from "../lib/logger.js";
-import { addMemoriesFromMessages, searchUserMemories } from "../lib/mem0.js";
 import { createRequestMetrics } from "../lib/observability/request-metrics.js";
 import { estimateChatCostUsd } from "../lib/openai.js";
 import { createMessageMetricsRecord } from "../repository/message-metrics.repository.js";
@@ -121,9 +121,11 @@ export async function compensateChatFailure(
 export async function listConversationsForWorkspace(
     workspaceId: string,
     userId: string,
+    sourceId: unknown,
 ) {
     await getWorkspaceByIdForUser(workspaceId, userId);
-    return findConversationsByWorkspaceId(workspaceId);
+    const source = await resolveSingleSourceScope(workspaceId, sourceId);
+    return findConversationsByWorkspaceId(workspaceId, source.id);
 }
 
 /**
@@ -141,10 +143,12 @@ export async function listConversationsForWorkspace(
 export async function createConversationForWorkspace(
     workspaceId: string,
     userId: string,
+    sourceId: unknown,
     title?: string,
 ) {
     await getWorkspaceByIdForUser(workspaceId, userId);
-    return createConversationRecord(workspaceId, title);
+    const source = await resolveSingleSourceScope(workspaceId, sourceId);
+    return createConversationRecord(workspaceId, title, source.id);
 }
 
 /**
@@ -161,16 +165,21 @@ export async function getConversationMessagesForWorkspace(
     workspaceId: string,
     conversationId: string,
     userId: string,
+    requestedSourceId: unknown,
 ) {
     await getWorkspaceByIdForUser(workspaceId, userId);
+    const source = await resolveSingleSourceScope(
+        workspaceId,
+        requestedSourceId,
+    );
 
     const conversation = await findConversationByIdAndWorkspaceId(
         conversationId,
         workspaceId,
     );
 
-    if (!conversation) {
-        throw new NotFoundError("Conversation not found");
+    if (!conversation || conversation.sourceId !== source.id) {
+        throw new NotFoundError("Conversation not found for the selected source");
     }
 
     const messages = await findMessagesByConversationId(conversationId);
@@ -188,6 +197,7 @@ export async function getConversationMessagesForWorkspace(
                     sourceTitle: string;
                     sourceType: string;
                 }[],
+                source.id,
             );
 
             return {
@@ -265,6 +275,7 @@ async function resolveConversation(
     workspaceId: string,
     conversationId: string | undefined,
     firstMessage: string,
+    sourceId: string,
 ) {
     if (conversationId) {
         const existing = await findConversationByIdAndWorkspaceId(
@@ -276,24 +287,31 @@ async function resolveConversation(
             throw new NotFoundError("Conversation not found");
         }
 
+        if (existing.sourceId !== sourceId) {
+            throw new ValidationError(
+                "This conversation belongs to a different source. Start a new chat for the selected source.",
+            );
+        }
+
         return existing;
     }
 
     return createConversationRecord(
         workspaceId,
         buildConversationTitle(firstMessage),
+        sourceId,
     );
 }
 
 /**
- * Main RAG chat endpoint: streams an AI reply with workspace context and optional web search.
+ * Main RAG chat endpoint: streams an AI reply from exactly one selected source.
  *
  * **Pipeline:**
- * 1. Validate user message and resolve/create conversation
- * 2. Save user message to Postgres
- * 3. Parallel: Pinecone RAG retrieval + Mem0 memory search
- * 4. Build system prompt and stream model response via AI SDK
- * 5. On finish: save assistant message, citations, title, summary job, Mem0 learning
+ * 1. Validate the source and bind/create a conversation for that source
+ * 2. Save the user message to Postgres and derive model history from that conversation
+ * 3. Retrieve only chunks from the selected source
+ * 4. Build the single-source system prompt and stream the model response
+ * 5. On finish: save the assistant message, source-checked citations and summary job
  *
  * @param res - Express response (streamed via `pipeUIMessageStreamToResponse`)
  * @param workspaceId - Workspace whose sources to search
@@ -311,16 +329,14 @@ export async function streamWorkspaceChat(
     userId: string,
     input: {
         conversationId?: string;
+        sourceId: unknown;
         messages: UIMessage[];
-        model?: string;
         webSearch?: boolean;
         requestKey?: string;
     },
 ) {
-    const workspace = await getWorkspaceByIdForUser(workspaceId, userId);
-    const requestedModel = input.model ?? workspace.defaultModel;
-    const chatModel =
-        CHAT_MODELS.find((model) => model === requestedModel) ?? CHAT_MODEL;
+    await getWorkspaceByIdForUser(workspaceId, userId);
+    const source = await resolveSingleSourceScope(workspaceId, input.sourceId);
     const webSearchEnabled =
         input.webSearch === true && !!process.env.TAVILY_API_KEY?.trim();
 
@@ -329,10 +345,14 @@ export async function streamWorkspaceChat(
         throw new ValidationError("A user message is required");
     }
 
+    const reasoning = await resolveReasoningMode(userText);
+    const chatModel = resolveReasoningModelId(reasoning.mode);
+
     const conversation = await resolveConversation(
         workspaceId,
         input.conversationId,
         userText,
+        source.id,
     );
 
     // Authoritative quota check + user-message persistence in one transaction.
@@ -390,12 +410,12 @@ export async function streamWorkspaceChat(
         const requestMetrics = createRequestMetrics();
         const retrieveTiming: RetrieveTiming = {};
 
-        const mem0Start = performance.now();
-        const [retrievedChunks, userMemories] = await Promise.all([
-            retrieveWorkspaceContext(workspaceId, userText, retrieveTiming),
-            searchUserMemories(userId, userText),
-        ]);
-        requestMetrics.setStage("mem0", Math.round(performance.now() - mem0Start));
+        const retrievedChunks = await retrieveWorkspaceContext(
+            workspaceId,
+            source.id,
+            userText,
+            retrieveTiming,
+        );
         if (retrieveTiming.embedQueryMs !== undefined) {
             requestMetrics.setStage("embed_query", retrieveTiming.embedQueryMs);
         }
@@ -428,18 +448,75 @@ export async function streamWorkspaceChat(
             score: chunk.score,
         }));
 
+        // Final pre-model isolation assertion. Retrieval is already source
+        // filtered and reconciled, so a violation means a bug or tampering:
+        // refuse to invoke the model rather than answer from mixed context.
+        const rejectedChunks = retrievedChunks.filter(
+            (chunk) => chunk.sourceId !== source.id,
+        );
+        if (rejectedChunks.length > 0) {
+            logger.error(
+                "Security: source-scope violation rejected before model invocation",
+                {
+                    workspaceId,
+                    sourceId: source.id,
+                    rejectedChunkCount: rejectedChunks.length,
+                    rejectedSourceIds: [
+                        ...new Set(rejectedChunks.map((chunk) => chunk.sourceId)),
+                    ],
+                },
+            );
+            throw new ValidationError(
+                "Retrieved context did not match the selected source. Select the source again and retry.",
+            );
+        }
+
+        logger.info("document_scope_retrieval", {
+            workspaceId,
+            sourceId: source.id,
+            sourceType: source.type,
+            retrievalSourceFilter: `sourceId=${source.id}`,
+            retrievedChunkCount: retrievedChunks.length,
+            rejectedChunkCount: rejectedChunks.length,
+            reasoningMode: reasoning.mode,
+            reasoningSource: reasoning.source,
+            model: chatModel,
+            citationSourceIds: [
+                ...new Set(
+                    pendingStreamCitations
+                        .map((citation) => citation.sourceId)
+                        .filter((sourceId): sourceId is string => Boolean(sourceId)),
+                ),
+            ],
+            fallbackAttempted:
+                retrieveTiming.pineconeQueryMs === undefined &&
+                retrievedChunks.length > 0,
+        });
+
         const systemPrompt = buildChatSystemPrompt({
+            source: {
+                id: source.id,
+                title: source.title,
+                type: source.type,
+            },
+            reasoningMode: reasoning.mode,
             chunks: retrievedChunks,
-            conversationSummary: conversation.summary,
-            userMemories: userMemories.map((memory) => memory.memory),
             webSearchEnabled,
         });
 
-        const contextMessages =
-            conversation.summary &&
-                input.messages.length > RECENT_MESSAGE_WINDOW
-                ? input.messages.slice(-RECENT_MESSAGE_WINDOW)
-                : input.messages;
+        // Client-supplied message arrays are kept only for UI stream continuity.
+        // Model context comes from this source-bound conversation's persisted
+        // messages, so a stale answer about another document cannot be replayed
+        // as evidence after the user switches sources.
+        const persistedMessages = await findMessagesByConversationId(
+            conversation.id,
+        );
+        const groundedMessages: UIMessage[] = persistedMessages.map((message) => ({
+            id: message.id,
+            role: message.role === "USER" ? "user" : "assistant",
+            parts: [{ type: "text", text: message.content }],
+        }));
+        const contextMessages = groundedMessages.slice(-RECENT_MESSAGE_WINDOW);
 
         let webSearchResults: TavilySearchResponse | null = null;
         const stream = createUIMessageStream({
@@ -538,7 +615,51 @@ export async function streamWorkspaceChat(
                 const allCitations = await reconcileWorkspaceCitations(
                     workspaceId,
                     [...workspaceCitations, ...webCitations],
+                    source.id,
                 );
+
+                // Final pre-serialization assertion: no workspace citation may
+                // reference any source other than the selected one. Web citations
+                // are a separate, explicitly labelled channel.
+                const foreignCitation = allCitations.find(
+                    (citation) =>
+                        "sourceId" in citation &&
+                        citation.sourceId !== source.id,
+                );
+                if (foreignCitation) {
+                    logger.error(
+                        "Security: source-scope violation rejected before citation serialization",
+                        {
+                            workspaceId,
+                            sourceId: source.id,
+                            citationSourceId:
+                                "sourceId" in foreignCitation
+                                    ? foreignCitation.sourceId
+                                    : null,
+                        },
+                    );
+                    throw new ValidationError(
+                        "Citation scope validation failed for the selected source.",
+                    );
+                }
+
+                logger.info("document_scope_citations", {
+                    workspaceId,
+                    sourceId: source.id,
+                    citationCount: allCitations.length,
+                    citationSourceIds: [
+                        ...new Set(
+                            allCitations.flatMap((citation) =>
+                                "sourceId" in citation
+                                    ? [citation.sourceId]
+                                    : [],
+                            ),
+                        ),
+                    ],
+                    hasWebCitations: allCitations.some(
+                        (citation) => citation.sourceType === "WEB",
+                    ),
+                });
 
                 const savedMessage = await createMessageRecord({
                     conversationId: conversation.id,
@@ -601,19 +722,9 @@ export async function streamWorkspaceChat(
                     });
                 }
 
-                void addMemoriesFromMessages(
-                    userId,
-                    [
-                        { role: "user", content: userText },
-                        { role: "assistant", content: assistantText },
-                    ],
-                    {
-                        source: "learned",
-                        conversationId: conversation.id,
-                    },
-                ).catch((error) => {
-                    logger.error("Mem0 add failed", { err: error });
-                });
+                // Global user memories are intentionally not written from a
+                // source-scoped chat: a fact learned about one document must not
+                // become evidence for another document later.
             },
         });
 

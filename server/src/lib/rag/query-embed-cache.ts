@@ -10,11 +10,18 @@ function normalizeQuery(query: string): string {
     return query.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+export type QueryEmbedScope = {
+    workspaceId?: string;
+    sourceId?: string;
+};
+
 export function buildQueryEmbedCacheKey(
     query: string,
     identity: string = getEmbeddingIdentity("query"),
+    scope: QueryEmbedScope = {},
 ): string {
-    const payload = `${identity}:${normalizeQuery(query)}`;
+    const scopeKey = `${scope.workspaceId ?? "-"}:${scope.sourceId ?? "-"}`;
+    const payload = `${identity}:${scopeKey}:${normalizeQuery(query)}`;
     return createHash("sha256").update(payload).digest("hex");
 }
 

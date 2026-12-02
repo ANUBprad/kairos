@@ -34,6 +34,13 @@ const dailyCreditsMigration = readFileSync(
   ),
   "utf8",
 );
+const sourceScopedConversationsMigration = readFileSync(
+  new URL(
+    "../../prisma/migrations/20261201090000_source_scoped_conversations/migration.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 describe("schema and migration parity", () => {
   it("declares the credit ledger idempotency key in schema and migration", () => {
@@ -113,6 +120,17 @@ describe("schema and migration parity", () => {
     assert.doesNotMatch(dailyCreditsMigration, /\bUPDATE\s+/i);
     assert.doesNotMatch(dailyCreditsMigration, /\bDELETE\s+/i);
     assert.doesNotMatch(dailyCreditsMigration, /\bDROP\s+COLUMN/i);
+  });
+
+  it("binds conversations to exactly one source without rewriting history", () => {
+    assert.match(schema, /sourceId\s+String\?/);
+    assert.match(schema, /source\s+Source\?\s+@relation/);
+    assert.match(schema, /@@index\(\[workspaceId, sourceId\]\)/);
+    assert.match(sourceScopedConversationsMigration, /ADD COLUMN "sourceId" TEXT/);
+    assert.match(sourceScopedConversationsMigration, /CREATE INDEX "conversation_workspaceId_sourceId_idx"/);
+    assert.match(sourceScopedConversationsMigration, /ON DELETE SET NULL/);
+    assert.doesNotMatch(sourceScopedConversationsMigration, /^\s*UPDATE\s+/im);
+    assert.doesNotMatch(sourceScopedConversationsMigration, /^\s*DELETE\s+/im);
   });
 
   it("documents the six-hour UTC window semantic without changing the column", () => {

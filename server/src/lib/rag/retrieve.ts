@@ -3,6 +3,7 @@ import {
     RAG_RETRIEVE_K,
     RAG_TOP_K,
     RERANK_ENABLED,
+    type ChatReasoningMode,
 } from "../ai-config.js";
 import { embedQueryText } from "../embeddings.js";
 import { logger } from "../logger.js";
@@ -11,7 +12,7 @@ import {
     searchChunksByWorkspace,
     findChunksByWorkspaceId,
 } from "../../repository/source-chunk.repository.js";
-import { findSourcesByWorkspaceId } from "../../repository/source.repository.js";
+import { findSourceByIdAndWorkspaceId } from "../../repository/source.repository.js";
 import {
     reconcileRetrievedChunksWithSources,
     type RetrievedChunk,
@@ -66,6 +67,7 @@ function matchToChunk(
 
 export async function retrieveWorkspaceCandidates(
     workspaceId: string,
+    sourceId: string,
     query: string,
     retrieveK: number = RAG_RETRIEVE_K,
     timing?: RetrieveTiming,
@@ -74,7 +76,10 @@ export async function retrieveWorkspaceCandidates(
 
     try {
         const embedStart = performance.now();
-        const { embedding, cacheHit, promptTokens } = await embedQueryText(query);
+        const { embedding, cacheHit, promptTokens } = await embedQueryText(query, {
+            workspaceId,
+            sourceId,
+        });
         if (timing) {
             timing.embedQueryMs = Math.round(performance.now() - embedStart);
             timing.embedCacheHit = cacheHit;
@@ -85,6 +90,7 @@ export async function retrieveWorkspaceCandidates(
             const pineconeStart = performance.now();
             const matches = await queryWorkspaceVectors(
                 workspaceId,
+                sourceId,
                 embedding,
                 retrieveK,
             );
@@ -111,17 +117,23 @@ export async function retrieveWorkspaceCandidates(
     }
 
     if (chunks.length > 0) {
-        return reconcileRetrievedChunksWithSources(workspaceId, chunks);
+        return reconcileRetrievedChunksWithSources(
+            workspaceId,
+            chunks,
+            sourceId,
+        );
     }
 
     return reconcileRetrievedChunksWithSources(
         workspaceId,
-        await retrieveDatabaseFallback(workspaceId, query),
+        await retrieveDatabaseFallback(workspaceId, sourceId, query),
+        sourceId,
     );
 }
 
 async function retrieveDatabaseFallback(
     workspaceId: string,
+    sourceId: string,
     query: string,
 ): Promise<RetrievedChunk[]> {
     const chunks: RetrievedChunk[] = [];
@@ -135,6 +147,7 @@ async function retrieveDatabaseFallback(
 
         const dbChunks = await searchChunksByWorkspace(
             workspaceId,
+            sourceId,
             queryTerms,
             RAG_TOP_K,
         );
@@ -170,6 +183,7 @@ async function retrieveDatabaseFallback(
 
         const recentChunks = await findChunksByWorkspaceId(
             workspaceId,
+            sourceId,
             RAG_TOP_K,
         );
         if (recentChunks.length > 0) {
@@ -201,20 +215,22 @@ async function retrieveDatabaseFallback(
             });
         }
 
-        const sources = await findSourcesByWorkspaceId(workspaceId, {
-            status: "READY",
-        });
-        const readySources = sources.filter(
-            (s) => s.content && s.content.trim().length > 0,
+        const source = await findSourceByIdAndWorkspaceId(
+            sourceId,
+            workspaceId,
         );
-        for (const source of readySources.slice(0, 3)) {
+        if (
+            source?.status === "READY" &&
+            source.content &&
+            source.content.trim().length > 0
+        ) {
             chunks.push({
                 sourceId: source.id,
                 sourceTitle: source.title,
                 sourceType: source.type,
                 chunkId: `${source.id}-root`,
                 chunkIndex: 0,
-                text: source.content!.slice(0, 2500),
+                text: source.content.slice(0, 2500),
                 score: 0.5,
             });
         }
@@ -227,11 +243,13 @@ async function retrieveDatabaseFallback(
 
 export async function retrieveWorkspaceContext(
     workspaceId: string,
+    sourceId: string,
     query: string,
     timing?: RetrieveTiming,
 ): Promise<RetrievedChunk[]> {
     const candidates = await retrieveWorkspaceCandidates(
         workspaceId,
+        sourceId,
         query,
         RAG_RETRIEVE_K,
         timing,
@@ -259,48 +277,56 @@ export async function retrieveWorkspaceContext(
     return ranked.filter((chunk) => chunk.score >= RAG_MIN_SCORE);
 }
 
-export type UserMemoryContext = string;
-
 export function buildChatSystemPrompt(input: {
+    source: { id: string; title: string; type: string };
+    reasoningMode: ChatReasoningMode;
     chunks: RetrievedChunk[];
-    conversationSummary?: string | null;
-    userMemories?: UserMemoryContext[];
     webSearchEnabled?: boolean;
 }) {
     const sections: string[] = [
-        "You are Kairos, an assistant that helps users learn from their workspace sources.",
+        "You are Kairos, a source-grounded research assistant.",
+        `Active source: "${input.source.title}" (${input.source.type}). This is the only document that may supply factual evidence in this answer.`,
+        "Scope rules:",
+        "- Never use another workspace source, earlier answers about another document, user memories, or general knowledge as evidence about this source.",
+        "- Conversation history is context for continuity only, not proof. Re-check every factual claim against the retrieved blocks.",
+        "- If the selected source does not contain the requested information, say that plainly and identify what is missing. Never fill the gap from another document.",
+        "- For example, a marks card does not contain technical-project details or work experience.",
     ];
+
+    if (input.reasoningMode === "SYSTEM_1") {
+        sections.push(
+            "Reasoning mode: SYSTEM_1 (quick lookup).",
+            "Answer directly in 1-4 sentences. Extract only the requested fact or give a short summary.",
+            "For a numeric extraction, quote the value. For a simple calculation, show the arithmetic and label the result as derived.",
+        );
+    } else {
+        sections.push(
+            "Reasoning mode: SYSTEM_2 (deep analysis).",
+            "Work through the request within this single source. Use short sections when helpful.",
+            "Clearly distinguish statements made in the source, calculations you derive from those statements, your interpretation, and information that is not available.",
+            "Compare only facts present in this source. Do not broaden scope to make a richer answer.",
+        );
+    }
+
+    sections.push(
+        "Grounding and citation rules:",
+        "- Every factual claim about the source must carry an inline citation such as [1] matching the numbered blocks below.",
+        "- Cite the exact block that supports the claim. Do not invent citations or cite a source that is not in the blocks.",
+        "- Do not add facts, names, dates, numbers, achievements, projects or qualifications that are not explicitly supported by the blocks.",
+        "- If evidence is insufficient, say exactly which information is unavailable in the selected source.",
+    );
 
     if (input.webSearchEnabled) {
         sections.push(
-            "You have access to a web_search tool for up-to-date information outside the workspace.",
-            "Use it when the user asks about recent events or topics not covered by their sources.",
-            "Cite web results inline using [W1], [W2], etc. matching the web result blocks.",
+            "Web search is available only for a distinct current-events request outside the document. Web results are never document evidence.",
+            "Label web-derived claims with [W1], [W2], etc. matching the web results.",
         );
-    }
-
-    if (input.userMemories?.length) {
-        const memoryBlock = input.userMemories
-            .map((memory) => `- ${memory}`)
-            .join("\n");
-
-        sections.push(
-            "Known facts about this user (use when relevant):",
-            memoryBlock,
-        );
-    }
-
-    const summary = input.conversationSummary?.trim();
-    if (summary) {
-        sections.push("Earlier conversation summary:", summary);
     }
 
     if (input.chunks.length === 0) {
         sections.push(
-            "This workspace has no indexed source content yet, or nothing relevant was retrieved.",
-            input.webSearchEnabled
-                ? "Use web search when needed, or answer from general knowledge."
-                : "Answer helpfully from general knowledge and suggest adding or processing sources when appropriate.",
+            "No indexed or relevant content from the selected source was retrieved for this question.",
+            "State that the selected source has no relevant indexed content for the request. Do not use general knowledge, another source, prior chat content, or web results as document evidence.",
             "Do not invent citations.",
         );
         return sections.join("\n");
@@ -318,15 +344,7 @@ export function buildChatSystemPrompt(input: {
         })
         .join("\n\n");
 
-    sections.push(
-        "Use ONLY the retrieved context below when making factual claims about their materials.",
-        "If the context is insufficient, say so clearly.",
-        "Cite sources inline using [1], [2], etc. matching the numbered context blocks.",
-        "Keep answers concise, accurate, and educational.",
-        "",
-        "Retrieved context:",
-        context,
-    );
+    sections.push("Retrieved context from the selected source:", context);
 
     return sections.join("\n");
 }

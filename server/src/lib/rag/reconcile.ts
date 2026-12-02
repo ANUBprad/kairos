@@ -26,19 +26,24 @@ type WorkspaceCitation = {
 export async function reconcileRetrievedChunksWithSources(
     workspaceId: string,
     chunks: RetrievedChunk[],
+    expectedSourceId?: string,
 ): Promise<RetrievedChunk[]> {
-    if (chunks.length === 0) {
-        return chunks;
+    const scopedChunks = expectedSourceId
+        ? chunks.filter((chunk) => chunk.sourceId === expectedSourceId)
+        : chunks;
+
+    if (scopedChunks.length === 0) {
+        return scopedChunks;
     }
 
-    const sourceIds = [...new Set(chunks.map((chunk) => chunk.sourceId))];
+    const sourceIds = [...new Set(scopedChunks.map((chunk) => chunk.sourceId))];
     const sources = await findSourceSummariesByWorkspaceIdAndIds(
         workspaceId,
         sourceIds,
     );
     const byId = new Map(sources.map((source) => [source.id, source]));
 
-    return chunks
+    return scopedChunks
         .filter((chunk) => byId.has(chunk.sourceId))
         .map((chunk) => {
             const source = byId.get(chunk.sourceId)!;
@@ -57,6 +62,7 @@ export async function reconcileRetrievedChunksWithSources(
 export async function reconcileWorkspaceCitations<T extends WorkspaceCitation>(
     workspaceId: string,
     citations: T[],
+    expectedSourceId?: string,
 ): Promise<T[]> {
     if (citations.length === 0) {
         return citations;
@@ -65,15 +71,20 @@ export async function reconcileWorkspaceCitations<T extends WorkspaceCitation>(
     const workspaceCitations = citations.filter(
         (citation) =>
             citation.sourceId &&
-            citation.sourceType !== "WEB",
+            citation.sourceType !== "WEB" &&
+            (!expectedSourceId || citation.sourceId === expectedSourceId),
     );
+    // Web citations are intentionally separate. When a source scope is active,
+    // any workspace citation without a source id is untrustworthy and dropped
+    // rather than passed through as if it belonged to the selected document.
     const passthrough = citations.filter(
         (citation) =>
-            !citation.sourceId || citation.sourceType === "WEB",
+            citation.sourceType === "WEB" ||
+            (!expectedSourceId && !citation.sourceId),
     );
 
     if (workspaceCitations.length === 0) {
-        return citations;
+        return passthrough;
     }
 
     const sourceIds = [

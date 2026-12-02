@@ -10,6 +10,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Coins,
+  FileText,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
@@ -41,7 +42,8 @@ interface StudioPanelProps {
   isCreating: boolean;
   isRetrying?: boolean;
   retryingArtifactId?: string;
-  selectedSourcesCount: number;
+  activeSourceId: string | null;
+  activeSourceTitle?: string | null;
 }
 
 const STUDIO_TOOLS: {
@@ -53,7 +55,7 @@ const STUDIO_TOOLS: {
   {
     type: "PODCAST",
     title: "Audio Debate Podcast",
-    desc: "Two AI hosts debate & analyze your sources into an audio show",
+    desc: "Two AI hosts debate & analyze your source into an audio show",
     renderIcon: (isHovered) => (
       <AudioLinesIcon
         size={16}
@@ -66,7 +68,7 @@ const STUDIO_TOOLS: {
   {
     type: "SUMMARY",
     title: "Summary",
-    desc: "Comprehensive overview of your sources",
+    desc: "Comprehensive overview of your source",
     renderIcon: (isHovered) => (
       <AnimatedBookOpen
         size={16}
@@ -154,7 +156,8 @@ export function StudioPanel({
   isCreating,
   isRetrying = false,
   retryingArtifactId,
-  selectedSourcesCount,
+  activeSourceId,
+  activeSourceTitle,
 }: StudioPanelProps) {
   const {
     credits,
@@ -183,7 +186,7 @@ export function StudioPanel({
       return;
     }
 
-    if (isCreating || selectedSourcesCount === 0) return;
+    if (isCreating || !activeSourceId) return;
     setGeneratingType(type);
     try {
       await onCreateArtifact(type);
@@ -278,19 +281,28 @@ export function StudioPanel({
         {/* Quick Tools Section */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="kairos-eyebrow">Create from sources</p>
+            <div className="min-w-0">
+              <p className="kairos-eyebrow">Create from active source</p>
               <h3 className="kairos-section-title mt-1 text-base">
                 Choose an artifact
               </h3>
             </div>
-            {selectedSourcesCount === 0 ? (
-              <span className="rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-[10px] font-medium text-warning animate-fadeIn motion-reduce:animate-none">
-                Select sources to enable
+            {activeSourceId ? (
+              <span
+                title={activeSourceTitle || "Selected source"}
+                className="inline-flex min-w-0 max-w-44 items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-[10px] text-muted-foreground"
+              >
+                <FileText className="size-3 shrink-0 text-brand" aria-hidden="true" />
+                <span className="truncate font-medium text-foreground">
+                  {activeSourceTitle || "Selected source"}
+                </span>
               </span>
             ) : (
-              <span className="kairos-tag font-mono">
-                {selectedSourcesCount} selected
+              <span
+                role="status"
+                className="rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-[10px] font-medium text-warning animate-fadeIn motion-reduce:animate-none"
+              >
+                Select a source to enable
               </span>
             )}
           </div>
@@ -355,10 +367,10 @@ export function StudioPanel({
                   onClick={() => handleCreate(tool.type)}
                   onMouseEnter={() => setHoveredTool(tool.type)}
                   onMouseLeave={() => setHoveredTool(null)}
-                  disabled={hasInsufficientCredits ? false : (isCreating || selectedSourcesCount === 0)}
+                  disabled={hasInsufficientCredits ? false : (isCreating || !activeSourceId)}
                   title={
-                    selectedSourcesCount === 0 && !hasInsufficientCredits
-                      ? "Please select at least one source in the sources panel to generate artifacts"
+                    !activeSourceId && !hasInsufficientCredits
+                      ? "Please select a source in the sources panel to generate artifacts"
                       : hasInsufficientCredits
                       ? `${tool.title} requires ${requiredCost} credits (Current balance: ${credits})`
                       : `Generate ${tool.title} (${requiredCost} credits)`
@@ -366,7 +378,7 @@ export function StudioPanel({
                   aria-label={`Generate ${tool.title}`}
                   className={cn(
                     "group flex min-h-[104px] flex-col justify-between rounded-2xl border p-3.5 text-left transition-all motion-reduce:transition-none",
-                    !hasInsufficientCredits && selectedSourcesCount === 0
+                    !hasInsufficientCredits && !activeSourceId
                       ? "border-border bg-muted/20 opacity-45 shadow-none cursor-not-allowed select-none"
                       : "kairos-card border-border bg-surface hover:border-brand/40 hover:bg-brand-quiet/60 active:scale-[0.99] motion-reduce:active:scale-100"
                   )}
@@ -423,7 +435,9 @@ export function StudioPanel({
                 No artifacts yet
               </p>
               <p className="mx-auto max-w-56 text-[11px] leading-relaxed">
-                Choose a tool above to turn your sources into study material.
+                {activeSourceId
+                  ? "Choose a tool above to turn your active source into study material."
+                  : "Select one source in the sources panel to create an artifact."}
               </p>
             </div>
           ) : (

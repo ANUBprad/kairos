@@ -12,43 +12,68 @@ import {
 export function chatKeys(workspaceId: string) {
     return {
         all: ["chat", workspaceId] as const,
-        conversations: () => ["chat", workspaceId, "conversations"] as const,
-        messages: (conversationId: string) =>
-            ["chat", workspaceId, "messages", conversationId] as const,
+        conversations: (sourceId: string | null) =>
+            ["chat", workspaceId, "conversations", sourceId] as const,
+        messages: (sourceId: string | null, conversationId: string) =>
+            ["chat", workspaceId, "messages", sourceId, conversationId] as const,
     };
 }
 
-export function useConversations(workspaceId: string) {
+export function useConversations(
+    workspaceId: string,
+    sourceId: string | null,
+) {
     return useQuery({
-        queryKey: chatKeys(workspaceId).conversations(),
-        queryFn: () => listConversations(workspaceId),
-        enabled: Boolean(workspaceId),
+        queryKey: chatKeys(workspaceId).conversations(sourceId),
+        queryFn: () =>
+            sourceId
+                ? listConversations(workspaceId, sourceId)
+                : Promise.resolve([]),
+        enabled: Boolean(workspaceId) && Boolean(sourceId),
     });
 }
 
 export function useConversationMessages(
     workspaceId: string,
+    sourceId: string | null,
     conversationId: string | null,
 ) {
     return useQuery({
-        queryKey: chatKeys(workspaceId).messages(conversationId ?? "none"),
+        queryKey: chatKeys(workspaceId).messages(
+            sourceId,
+            conversationId ?? "none",
+        ),
         queryFn: () =>
-            conversationId
-                ? listConversationMessages(workspaceId, conversationId)
+            sourceId && conversationId
+                ? listConversationMessages(
+                      workspaceId,
+                      conversationId,
+                      sourceId,
+                  )
                 : Promise.resolve([]),
-        enabled: Boolean(workspaceId) && Boolean(conversationId),
+        enabled:
+            Boolean(workspaceId) &&
+            Boolean(sourceId) &&
+            Boolean(conversationId),
     });
 }
 
-export function useCreateConversation(workspaceId: string) {
+export function useCreateConversation(
+    workspaceId: string,
+    sourceId: string | null,
+) {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn: (title?: string) =>
-            createConversation(workspaceId, title),
+        mutationFn: (title?: string) => {
+            if (!sourceId) {
+                throw new Error("Select a source before starting a conversation.");
+            }
+            return createConversation(workspaceId, sourceId, title);
+        },
         onSuccess: () => {
             void queryClient.invalidateQueries({
-                queryKey: chatKeys(workspaceId).conversations(),
+                queryKey: chatKeys(workspaceId).all,
             });
         },
     });

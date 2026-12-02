@@ -82,7 +82,10 @@ export interface LearningArtifact {
   type: ArtifactType;
   title: string;
   content?: ArtifactContent | null;
-  sourceIds: string[];
+  /** Single source an artifact is generated from. */
+  sourceId?: string | null;
+  /** @deprecated Legacy plural field; prefer `sourceId`. */
+  sourceIds?: string[];
   status: ArtifactStatus;
   metadata?: Record<string, unknown> | null;
   createdAt: string;

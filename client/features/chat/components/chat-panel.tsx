@@ -11,6 +11,7 @@ import {
   HelpCircle,
   BookOpen,
   FileSearch,
+  FileText,
   ChevronDown,
   Check,
   ArrowUp,
@@ -39,7 +40,9 @@ interface ChatPanelProps {
   onSendMessage: (message: string) => void;
   onStopStreaming?: () => void;
   onNewChat: () => void;
-  selectedSourcesCount: number;
+  activeSourceId: string | null;
+  activeSourceTitle?: string | null;
+  onChooseSource?: () => void;
   webSearchEnabled: boolean;
   onToggleWebSearch: () => void;
   conversations: Conversation[];
@@ -52,24 +55,24 @@ interface ChatPanelProps {
 const STARTER_PROMPTS = [
   {
     icon: <BookOpen className="size-3.5 text-brand" aria-hidden="true" />,
-    title: "Summarize sources",
-    desc: "Key concepts across your selected sources",
+    title: "Summarize this source",
+    desc: "Key concepts from the active source",
     prompt:
-      "Please provide a comprehensive and detailed summary of all key concepts across my selected sources.",
+      "Please provide a comprehensive and detailed summary of the key concepts in this source.",
   },
   {
     icon: <FileSearch className="size-3.5 text-brand" aria-hidden="true" />,
     title: "Key takeaways & insights",
     desc: "Five takeaways with supporting evidence",
     prompt:
-      "What are the top 5 most important takeaways and insights from these documents? Explain each clearly.",
+      "What are the top 5 most important takeaways and insights from this source? Explain each clearly.",
   },
   {
     icon: <HelpCircle className="size-3.5 text-brand" aria-hidden="true" />,
-    title: "Find connections",
-    desc: "Shared themes and contrasting arguments",
+    title: "Explore this source",
+    desc: "Main themes, arguments, and open questions",
     prompt:
-      "Analyze the connections, common themes, and contrasting viewpoints across my sources.",
+      "Analyze the main themes, arguments, and open questions in this source.",
   },
 ];
 
@@ -80,7 +83,9 @@ export function ChatPanel({
   onSendMessage,
   onStopStreaming,
   onNewChat,
-  selectedSourcesCount,
+  activeSourceId,
+  activeSourceTitle,
+  onChooseSource,
   webSearchEnabled,
   onToggleWebSearch,
   conversations,
@@ -161,6 +166,20 @@ export function ChatPanel({
           <span className="kairos-eyebrow hidden shrink-0 sm:inline">
             Chat
           </span>
+
+          {activeSourceTitle ? (
+            <span
+              title={activeSourceTitle}
+              className="hidden min-w-0 items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] text-muted-foreground sm:inline-flex"
+            >
+              <FileText className="size-3 shrink-0 text-brand" aria-hidden="true" />
+              <span className="max-w-32 truncate">{activeSourceTitle}</span>
+            </span>
+          ) : (
+            <span className="hidden shrink-0 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] text-warning sm:inline">
+              No source selected
+            </span>
+          )}
 
           {/* Conversation selector */}
           <div
@@ -295,13 +314,36 @@ export function ChatPanel({
               <div className="space-y-1">
                 <span className="kairos-eyebrow">Grounded chat</span>
                 <h3 className="kairos-section-title text-base text-foreground sm:text-lg">
-                  Ask anything about your notes &amp; sources
+                  Ask anything about your source
                 </h3>
                 <p className="mx-auto max-w-sm text-[11px] leading-relaxed text-muted-foreground">
-                  Kairos retrieves relevant excerpts from your indexed materials
-                  and answers with source citations.
+                  Kairos retrieves relevant excerpts from the active source and
+                  answers with source citations.
                 </p>
               </div>
+
+              {!activeSourceId && (
+                <div
+                  role="status"
+                  className="w-full rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-left text-[11px] text-warning"
+                >
+                  <p className="font-medium">No active source</p>
+                  <p className="mt-0.5 leading-relaxed">
+                    Select exactly one source in the Sources panel to ground
+                    this chat.
+                  </p>
+                  {onChooseSource && (
+                    <button
+                      type="button"
+                      onClick={onChooseSource}
+                      className="mt-2 inline-flex items-center gap-1 rounded-md border border-warning/30 bg-surface px-2 py-1 font-medium text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+                    >
+                      <FileText className="size-3" aria-hidden="true" />
+                      <span>Choose a source</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="w-full divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
                 {STARTER_PROMPTS.map((item, idx) => (
@@ -309,7 +351,17 @@ export function ChatPanel({
                     key={idx}
                     type="button"
                     onClick={() => onSendMessage(item.prompt)}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+                    disabled={!activeSourceId}
+                    title={
+                      activeSourceId
+                        ? item.prompt
+                        : "Select a source before asking questions"
+                    }
+                    className={cn(
+                      "flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-brand-quiet motion-reduce:transition-none",
+                      !activeSourceId &&
+                        "cursor-not-allowed opacity-50 hover:bg-transparent",
+                    )}
                   >
                     <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand-quiet">
                       {item.icon}
@@ -358,7 +410,8 @@ export function ChatPanel({
         onSendMessage={onSendMessage}
         onStopStreaming={onStopStreaming}
         isStreaming={isStreaming}
-        selectedSourcesCount={selectedSourcesCount}
+        activeSourceId={activeSourceId}
+        activeSourceTitle={activeSourceTitle}
         webSearchEnabled={webSearchEnabled}
         onToggleWebSearch={onToggleWebSearch}
       />

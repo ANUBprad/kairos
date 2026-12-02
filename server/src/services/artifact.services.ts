@@ -27,6 +27,7 @@ import {
 } from "../repository/artifact.repository.js";
 import { NotFoundError, ValidationError } from "../types/app-error.js";
 import { logger } from "../lib/logger.js";
+import { assertSingleStoredSourceId } from "../lib/rag/source-scope.js";
 import {
     gatherSourceContext,
     generateArtifactContent,
@@ -249,10 +250,7 @@ export async function createArtifactForWorkspace(
     await assertCanCreateArtifact(userId, input.type);
     await assertCanCreateArtifactType(userId, input.type);
 
-    const context = await gatherSourceContext(
-        workspaceId,
-        input.sourceIds,
-    );
+    const context = await gatherSourceContext(workspaceId, input.sourceId);
 
     const title =
         input.title?.trim() ||
@@ -269,7 +267,7 @@ export async function createArtifactForWorkspace(
             userId,
             type: input.type,
             title,
-            sourceIds: context.sourceIds,
+            sourceIds: [context.sourceId],
             chargeIdempotencyKey,
             jobKey,
         }),
@@ -313,6 +311,8 @@ export async function retryArtifactForWorkspace(
     if (artifact.status !== "FAILED") {
         throw new ValidationError("Only failed artifacts can be retried");
     }
+    // Legacy rows with zero or several sources are not silently narrowed.
+    assertSingleStoredSourceId(artifact.sourceIds);
     // A terminal failure was already compensated. Reusing the original charge
     // key would let a refunded artifact be regenerated for free.
     if (artifact.refundedAt) {
@@ -401,9 +401,10 @@ export async function processArtifactById(
             artifact.type === "DIAGRAM" ? "MINDMAP" : artifact.type;
 
         try {
+            const sourceId = assertSingleStoredSourceId(artifact.sourceIds);
             const context = await gatherSourceContext(
                 artifact.workspaceId,
-                artifact.sourceIds,
+                sourceId,
             );
 
             // Long-running generation must keep both leases alive; otherwise a

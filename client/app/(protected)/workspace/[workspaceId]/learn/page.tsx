@@ -1,12 +1,17 @@
 "use client";
 
-import React, { use } from "react";
+import React, { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowLeft, FileText, Sparkles } from "lucide-react";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import { StudioPanel, useArtifacts } from "@/features/learn";
 import { useSources } from "@/features/sources";
+import {
+  parsePersistedSourceId,
+  pruneSelectedSourceId,
+  selectedSourceStorageKey,
+} from "@/features/workspaces/lib/source-selection";
 
 interface WorkspaceLearnPageProps {
   params: Promise<{
@@ -18,6 +23,72 @@ export default function WorkspaceLearnPage({
   params,
 }: WorkspaceLearnPageProps) {
   const { workspaceId } = use(params);
+
+  const sourcesQuery = useSources(workspaceId);
+  const sources = useMemo(() => sourcesQuery.data || [], [sourcesQuery.data]);
+  const readySourceIds = useMemo(
+    () => sources.filter((source) => source.status === "READY").map((source) => source.id),
+    [sources],
+  );
+  const storageKey = useMemo(
+    () => selectedSourceStorageKey(workspaceId),
+    [workspaceId],
+  );
+
+  const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
+  const selectionWorkspaceRef = useRef<string | null>(null);
+
+  // Restore the same workspace-scoped single source the workspace uses. Never
+  // auto-select the first source; without an explicit choice, prompt instead.
+  /* eslint-disable react-hooks/set-state-in-effect -- restore workspace-scoped selection after sources load */
+  useEffect(() => {
+    if (sourcesQuery.isLoading) return;
+
+    if (selectionWorkspaceRef.current !== workspaceId) {
+      selectionWorkspaceRef.current = workspaceId;
+      let saved: string | null = null;
+      if (typeof window !== "undefined") {
+        try {
+          saved = localStorage.getItem(storageKey);
+        } catch {}
+      }
+      const next = pruneSelectedSourceId(
+        parsePersistedSourceId(saved),
+        readySourceIds,
+      );
+      setActiveSourceId(next);
+      if (typeof window !== "undefined") {
+        try {
+          if (next === null) {
+            localStorage.removeItem(storageKey);
+          } else {
+            localStorage.setItem(storageKey, JSON.stringify(next));
+          }
+        } catch {}
+      }
+      return;
+    }
+
+    if (activeSourceId !== null && !readySourceIds.includes(activeSourceId)) {
+      setActiveSourceId(null);
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {}
+      }
+    }
+  }, [
+    workspaceId,
+    sourcesQuery.isLoading,
+    readySourceIds,
+    activeSourceId,
+    storageKey,
+  ]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const activeSource =
+    sources.find((source) => source.id === activeSourceId) ?? null;
+
   const {
     artifacts,
     createArtifact,
@@ -29,9 +100,9 @@ export default function WorkspaceLearnPage({
     isLoading,
     isError,
     error,
-  } = useArtifacts(workspaceId);
-  const sourcesQuery = useSources(workspaceId);
-  const sources = sourcesQuery.data || [];
+  } = useArtifacts(workspaceId, activeSourceId);
+
+  const hasActiveSource = Boolean(activeSourceId);
 
   return (
     <div className="kairos-aurora min-h-screen bg-background text-foreground">
@@ -64,19 +135,58 @@ export default function WorkspaceLearnPage({
               Learning studio
             </p>
             <h1 className="kairos-display mt-2 text-[28px] sm:text-[36px]">
-              Turn sources into study material.
+              Turn a source into study material.
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Generate artifacts from your library, then open any one to review it
-              without losing your place.
+              Generate artifacts from the source you selected in the workspace,
+              then open any one to review it without losing your place.
             </p>
           </div>
 
-          <span className="kairos-tag">
-            <span className="kairos-status-dot" />
-            {sources.length} {sources.length === 1 ? "source" : "sources"} in library
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasActiveSource ? (
+              <span
+                title={activeSource?.title ?? "Selected source"}
+                className="kairos-tag min-w-0 max-w-56"
+              >
+                <FileText className="size-3 shrink-0 text-brand" aria-hidden="true" />
+                <span className="truncate font-medium text-foreground">
+                  {activeSource?.title ?? "Selected source"}
+                </span>
+              </span>
+            ) : (
+              <span className="rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-[11px] font-medium text-warning">
+                No active source
+              </span>
+            )}
+            <span className="kairos-tag">
+              <span className="kairos-status-dot" />
+              {sources.length} {sources.length === 1 ? "source" : "sources"} in
+              library
+            </span>
+          </div>
         </div>
+
+        {!sourcesQuery.isLoading && !hasActiveSource && (
+          <div
+            role="status"
+            className="mb-5 rounded-2xl border border-warning/30 bg-warning/10 p-4 text-xs text-warning"
+          >
+            <p className="font-semibold">No active source selected</p>
+            <p className="mt-1 leading-relaxed text-warning/90">
+              Artifacts are generated from exactly one source. Open the
+              workspace, select one source in the Sources panel, then return
+              here.
+            </p>
+            <Link
+              href={`/workspace/${workspaceId}`}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-surface px-3 py-1.5 font-medium text-foreground transition-colors hover:bg-brand-quiet"
+            >
+              <FileText className="size-3.5" aria-hidden="true" />
+              <span>Choose a source</span>
+            </Link>
+          </div>
+        )}
 
         {isError && (
           <div
@@ -105,13 +215,14 @@ export default function WorkspaceLearnPage({
         <div className="kairos-panel overflow-hidden">
           <StudioPanel
             artifacts={artifacts}
+            activeSourceId={activeSourceId}
+            activeSourceTitle={activeSource?.title ?? null}
             onCreateArtifact={(type) => createArtifact({ type })}
             onDeleteArtifact={deleteArtifact}
             onRetryArtifact={retryArtifact}
             isCreating={isCreating}
             isRetrying={isRetrying}
             retryingArtifactId={retryingArtifactId}
-            selectedSourcesCount={sources.length}
           />
         </div>
       </main>

@@ -54,7 +54,7 @@ export function TakeawaysViewer({ content }: TakeawaysViewerProps) {
         </div>
         <p className="text-sm font-semibold text-foreground">No takeaways yet</p>
         <p className="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
-          Key points extracted from your sources will show up here.
+          Key points extracted from your source will show up here.
         </p>
       </section>
     );

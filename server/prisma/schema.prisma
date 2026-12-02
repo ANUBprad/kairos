@@ -234,18 +234,19 @@ enum SourceStatus {
 }
 
 model Source {
-  id          String        @id @default(cuid())
-  workspaceId String
-  type        SourceType
-  title       String
-  content     String?
-  url         String?
-  status      SourceStatus  @default(PENDING)
-  metadata    Json?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  chunks      SourceChunk[]
+  id            String         @id @default(cuid())
+  workspaceId   String
+  type          SourceType
+  title         String
+  content       String?
+  url           String?
+  status        SourceStatus   @default(PENDING)
+  metadata      Json?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  chunks        SourceChunk[]
+  conversations Conversation[]
 
   @@index([workspaceId])
   @@index([workspaceId, type])
@@ -276,6 +277,9 @@ enum MessageRole {
 model Conversation {
   id                  String    @id @default(cuid())
   workspaceId         String
+  /// The single document this conversation is grounded in. Null is legacy and
+  /// cannot be reused for a new source-scoped request.
+  sourceId            String?
   title               String?
   summary             String?
   summaryMessageCount Int       @default(0)
@@ -283,9 +287,11 @@ model Conversation {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source              Source?   @relation(fields: [sourceId], references: [id], onDelete: SetNull)
   messages            Message[]
 
   @@index([workspaceId])
+  @@index([workspaceId, sourceId])
   @@index([workspaceId, updatedAt])
   @@map("conversation")
 }

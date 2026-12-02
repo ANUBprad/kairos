@@ -105,6 +105,32 @@ export const CHAT_MODEL =
           ? OPENAI_CHAT_MODEL
           : GEMINI_CHAT_MODEL;
 
+export type ChatReasoningMode = "SYSTEM_1" | "SYSTEM_2";
+
+/**
+ * Fast and deep model ids are selected once per configured provider. Adaptive
+ * routing never switches providers implicitly; it only changes the model within
+ * the provider the deployment explicitly configured.
+ */
+export const FAST_CHAT_MODEL =
+    CHAT_PROVIDER === "groq"
+        ? GROQ_FAST_CHAT_MODEL
+        : CHAT_PROVIDER === "openai"
+          ? OPENAI_CHAT_MODEL
+          : GEMINI_SECONDARY_CHAT_MODEL;
+
+export const DEEP_CHAT_MODEL =
+    CHAT_PROVIDER === "groq"
+        ? GROQ_CHAT_MODEL
+        : CHAT_PROVIDER === "openai"
+          ? OPENAI_PRO_CHAT_MODEL
+          : GEMINI_CHAT_MODEL;
+
+/** Central System 1 / System 2 model routing. */
+export function resolveReasoningModelId(mode: ChatReasoningMode): string {
+    return mode === "SYSTEM_1" ? FAST_CHAT_MODEL : DEEP_CHAT_MODEL;
+}
+
 /** Effective vision model for image OCR. */
 export const OCR_VISION_MODEL =
     OCR_PROVIDER === "groq"

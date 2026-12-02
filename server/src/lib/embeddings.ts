@@ -203,12 +203,19 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
     return embeddings;
 }
 
-export async function embedQueryText(query: string): Promise<{
+export async function embedQueryText(
+    query: string,
+    scope: { workspaceId?: string; sourceId?: string } = {},
+): Promise<{
     embedding: number[] | null;
     cacheHit: boolean;
     promptTokens: number;
 }> {
-    const cacheKey = buildQueryEmbedCacheKey(query);
+    const cacheKey = buildQueryEmbedCacheKey(
+        query,
+        undefined,
+        scope,
+    );
     const cached = await getCachedQueryEmbedding(cacheKey);
     if (cached) {
         const embedding = parseEmbeddingVector(cached, EMBEDDING_DIMENSIONS);

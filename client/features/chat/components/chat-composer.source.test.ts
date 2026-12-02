@@ -57,7 +57,7 @@ describe("chat composer redesign", () => {
         assert.match(composer, /<CircularLoader/);
         assert.match(
             composer,
-            /if \(!current \|\| isEnhancing \|\| isStreaming \|\| isOutOfCredits\) return;/,
+            /if \(\s*!current \|\|\s*isEnhancing \|\|\s*isStreaming \|\|\s*isOutOfCredits \|\|\s*!activeSourceId\s*\) \{?\s*return;/,
         );
     });
 
@@ -74,11 +74,14 @@ describe("Enhance with AI behavior", () => {
     it("hides the action for empty, whitespace, disabled and submitting states", () => {
         assert.match(
             composer,
-            /input\.trim\(\)\.length > 0 && !isStreaming && !isOutOfCredits/,
+            /input\.trim\(\)\.length > 0 &&\s*!isStreaming &&\s*!isOutOfCredits &&\s*Boolean\(activeSourceId\)/,
         );
         assert.match(composer, /const showEnhanceAction = canEnhance && !isEnhancing;/);
         assert.match(composer, /disabled=\{isEnhancing\}/);
-        assert.match(composer, /!input\.trim\(\) \|\| isStreaming \|\| isOutOfCredits \|\| isEnhancing/);
+        assert.match(
+            composer,
+            /!input\.trim\(\) \|\|\s*isStreaming \|\|\s*isOutOfCredits \|\|\s*isEnhancing \|\|\s*!activeSourceId/,
+        );
     });
 
     it("replaces text only after a successful response and ignores stale edits", () => {

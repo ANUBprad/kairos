@@ -1,61 +1,60 @@
 /**
- * Grounding-selection helpers for the sources sidebar.
+ * Active-source selection helpers for the sources sidebar.
  *
- * The persisted list is only a cache: the authoritative selection is always
- * intersected with the sources that actually exist in the active workspace so
- * deleted sources and workspace switches can never inflate the "N/M active"
- * count or leak into chat/artifact requests.
+ * A workspace may have exactly one active source, or none. The persisted value
+ * is only a cache: it is always validated against the sources that actually
+ * exist in the workspace so a deleted source or a stale workspace value can
+ * never leak into chat or artifact requests.
+ *
+ * There is deliberately no "select the first source" fallback. Selecting a
+ * source is always an explicit user action.
  */
 
-/** Stable localStorage key for a workspace's grounding selection. */
-export function selectedSourcesStorageKey(workspaceId: string): string {
-  return `kairos_selected_sources_${workspaceId}`;
+/** Stable localStorage key for a workspace's active source. */
+export function selectedSourceStorageKey(workspaceId: string): string {
+  return `kairos_selected_source_${workspaceId}`;
 }
 
-/** Parses a persisted selection, rejecting malformed values and non-string IDs. */
-export function parsePersistedSelection(raw: string | null): string[] | null {
+/**
+ * Parses a persisted active source id.
+ *
+ * Only a single JSON string is accepted. Malformed values, empty ids, and the
+ * legacy multi-source array format are rejected instead of silently taking the
+ * first entry.
+ */
+export function parsePersistedSourceId(raw: string | null): string | null {
   if (raw === null) return null;
+
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    return parsed.filter((id): id is string => typeof id === "string");
+    if (typeof parsed !== "string") return null;
+
+    const id = parsed.trim();
+    return id.length > 0 ? id : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Keeps only IDs still present in the workspace, preserving order and removing
- * duplicates. Guarantees the result is a subset of `sourceIds`.
+ * Keeps the selected id only while it still exists in the workspace.
+ * Guarantees the result is either one of `sourceIds` or `null`.
  */
-export function pruneSelectedSourceIds(
-  selected: readonly string[],
+export function pruneSelectedSourceId(
+  selected: string | null,
   sourceIds: readonly string[],
-): string[] {
-  const available = new Set(sourceIds);
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const id of selected) {
-    if (available.has(id) && !seen.has(id)) {
-      seen.add(id);
-      result.push(id);
-    }
-  }
-  return result;
+): string | null {
+  if (selected === null) return null;
+  return sourceIds.includes(selected) ? selected : null;
 }
 
 /**
- * Prunes stale IDs and selects only genuinely new sources. Sources the user
- * deliberately deselected stay deselected when the list refreshes.
+ * Clicking the active source clears it. Clicking any other source replaces the
+ * active source. At most one id is ever returned.
  */
-export function includeNewSourceIds(
-  selected: readonly string[],
-  sourceIds: readonly string[],
-  previouslyKnownIds: readonly string[],
-): string[] {
-  const known = new Set(previouslyKnownIds);
-  const added = sourceIds.filter(
-    (id) => !known.has(id) && !selected.includes(id),
-  );
-  return [...pruneSelectedSourceIds(selected, sourceIds), ...added];
+export function toggleSelectedSourceId(
+  current: string | null,
+  clicked: string,
+): string | null {
+  return current === clicked ? null : clicked;
 }

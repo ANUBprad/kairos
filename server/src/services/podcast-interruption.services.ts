@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client.js";
 import { getChatModel } from "../lib/ai-model.js";
 import { logger } from "../lib/logger.js";
+import { assertSingleStoredSourceId } from "../lib/rag/source-scope.js";
 import { getWorkspaceByIdForUser } from "./workspace.services.js";
 import {
     findArtifactByIdAndWorkspaceId,
@@ -90,15 +91,17 @@ export async function processPodcastInterruption({
         throw new ValidationError("Only podcast artifacts support interruptions.");
     }
 
-    // 3. Generate host dialogue response using Gemini
-    const context = await gatherSourceContext(workspaceId, artifact.sourceIds);
+    // 3. Generate host dialogue response from the artifact's one source
+    const sourceId = assertSingleStoredSourceId(artifact.sourceIds);
+    const context = await gatherSourceContext(workspaceId, sourceId);
 
     const result = await generateText({
         model: getChatModel(),
         system: [
             "You are the executive producer and scriptwriter for the live debate podcast hosted by Alex and Jordan.",
             "A listener just pressed 'Interrupt & Ask' while listening to the episode and asked a question.",
-            "Generate a snappy, natural 2-turn dialogue (~30-40 words total) where Alex and Jordan directly address the listener's question based on the source context.",
+            "Generate a snappy, natural 2-turn dialogue (~30-40 words total) where Alex and Jordan directly address the listener's question based only on the selected document below.",
+            "Never use another document, prior conversation or general knowledge as evidence. If the document does not answer the question, say so plainly.",
             "- Turn 1 (Alex): Acknowledges the question with analytical insight.",
             "- Turn 2 (Jordan): Expands with a vivid takeaway or contrasting angle, and smoothly hands back to the show.",
             "CRITICAL: Keep it extremely short (under 40 words total) so audio generation is instant and does not stall the listener.",

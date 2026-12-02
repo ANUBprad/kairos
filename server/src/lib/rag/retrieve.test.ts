@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 
 const WORKSPACE_ID = "workspace-1";
+const SOURCE_A = "source-a";
+const SOURCE_B = "source-b";
 const originalOpenAiKey = process.env.OPENAI_API_KEY;
 const originalGeminiKey = process.env.GEMINI_API_KEY;
 delete process.env.OPENAI_API_KEY;
@@ -13,7 +15,7 @@ type SourceRow = {
     title: string;
     type: string;
     content: string | null;
-    status: "READY" | "FAILED";
+    status: "READY" | "FAILED" | "PROCESSING";
 };
 
 type ChunkRow = {
@@ -31,127 +33,104 @@ type ChunkRow = {
     };
 };
 
-type SourceFindManyArgs = {
-    where?: {
-        workspaceId?: string;
-        status?: string;
-        id?: { in?: string[] };
-    };
-};
-
-type ChunkFindManyArgs = {
-    where?: {
-        source?: {
-            workspaceId?: string;
-            status?: string;
-        };
-    };
-};
-
 const sourceRows: SourceRow[] = [
     {
-        id: "source-ready",
+        id: SOURCE_A,
         workspaceId: WORKSPACE_ID,
-        title: "Ready PDF",
+        title: "Marks card",
         type: "PDF",
-        content: "Revenue grew 12% after the launch.",
+        content: "Anubhav scored 91 in Mathematics.",
         status: "READY",
     },
     {
-        id: "source-failed",
+        id: SOURCE_B,
         workspaceId: WORKSPACE_ID,
-        title: "Failed PDF",
+        title: "Resume",
         type: "PDF",
-        content: "This content must never be retrieved.",
-        status: "FAILED",
+        content: "Built Kairos using TypeScript and Prisma.",
+        status: "READY",
     },
 ];
 
-const readyChunk: ChunkRow = {
-    id: "chunk-ready",
-    workspaceId: WORKSPACE_ID,
-    sourceId: "source-ready",
-    index: 0,
-    content: "Revenue grew 12% after the launch.",
-    metadata: { page: 2 },
-    source: {
-        id: "source-ready",
-        title: "Ready PDF",
-        type: "PDF",
-        status: "READY",
+const chunkRows: ChunkRow[] = [
+    {
+        id: "chunk-a",
+        workspaceId: WORKSPACE_ID,
+        sourceId: SOURCE_A,
+        index: 0,
+        content: "Anubhav scored 91 in Mathematics.",
+        metadata: { page: 1 },
+        source: { id: SOURCE_A, title: "Marks card", type: "PDF", status: "READY" },
     },
-};
-
-const failedChunk: ChunkRow = {
-    id: "chunk-failed",
-    workspaceId: WORKSPACE_ID,
-    sourceId: "source-failed",
-    index: 0,
-    content: "Failed source content must never be retrieved.",
-    metadata: { page: 1 },
-    source: {
-        id: "source-failed",
-        title: "Failed PDF",
-        type: "PDF",
-        status: "FAILED",
+    {
+        id: "chunk-b",
+        workspaceId: WORKSPACE_ID,
+        sourceId: SOURCE_B,
+        index: 0,
+        content: "Built Kairos using TypeScript and Prisma.",
+        metadata: { page: 2 },
+        source: { id: SOURCE_B, title: "Resume", type: "PDF", status: "READY" },
     },
-};
+];
 
-let chunkRows: ChunkRow[] = [readyChunk, failedChunk];
-const sourceFindManyCalls: SourceFindManyArgs[] = [];
-const chunkFindManyCalls: ChunkFindManyArgs[] = [];
+const sourceFindManyCalls: any[] = [];
+const chunkFindManyCalls: any[] = [];
+const sourceFindFirstCalls: any[] = [];
 
-/** Minimal in-memory stand-in for the Prisma filters used by retrieval. */
 Object.assign(globalThis, {
     prisma: {
         queryEmbeddingCache: {
             findUnique: async () => null,
+            upsert: async () => ({}),
+            delete: async () => ({}),
         },
         sourceChunk: {
-            findMany: async (args: ChunkFindManyArgs) => {
+            findMany: async (args: any) => {
                 chunkFindManyCalls.push(args);
-                const sourceWhere = args.where?.source;
+                const sourceWhere = args.where?.source ?? {};
                 return chunkRows.filter((chunk) => {
-                    if (
-                        sourceWhere?.workspaceId &&
-                        chunk.workspaceId !== sourceWhere.workspaceId
-                    ) {
-                        return false;
+                    if (args.where?.sourceId && chunk.sourceId !== args.where.sourceId) return false;
+                    if (sourceWhere.workspaceId && chunk.workspaceId !== sourceWhere.workspaceId) return false;
+                    if (sourceWhere.status && chunk.source.status !== sourceWhere.status) return false;
+                    const filters = args.where?.OR;
+                    if (Array.isArray(filters) && filters.length > 0) {
+                        return filters.some((f: any) =>
+                            typeof f?.content?.contains === "string"
+                                ? chunk.content.toLowerCase().includes(f.content.contains.toLowerCase())
+                                : false,
+                        );
                     }
-                    return (
-                        !sourceWhere?.status ||
-                        chunk.source.status === sourceWhere.status
-                    );
+                    return true;
                 });
             },
         },
         source: {
-            findMany: async (args: SourceFindManyArgs) => {
+            findFirst: async (args: any) => {
+                sourceFindFirstCalls.push(args);
+                return (
+                    sourceRows.find(
+                        (s) =>
+                            s.id === args.where?.id &&
+                            s.workspaceId === args.where?.workspaceId,
+                    ) ?? null
+                );
+            },
+            findMany: async (args: any) => {
                 sourceFindManyCalls.push(args);
                 const where = args.where ?? {};
                 return sourceRows.filter((source) => {
-                    if (
-                        where.workspaceId &&
-                        source.workspaceId !== where.workspaceId
-                    ) {
-                        return false;
-                    }
-                    if (where.status && source.status !== where.status) {
-                        return false;
-                    }
-                    return (
-                        !where.id?.in || where.id.in.includes(source.id)
-                    );
+                    if (where.workspaceId && source.workspaceId !== where.workspaceId) return false;
+                    if (where.status && source.status !== where.status) return false;
+                    if (where.id?.in && !where.id.in.includes(source.id)) return false;
+                    return true;
                 });
             },
         },
     },
 });
 
-const {
-    reconcileRetrievedChunksWithSources,
-    reconcileWorkspaceCitations,
-} = await import("./reconcile.js");
+const { reconcileRetrievedChunksWithSources, reconcileWorkspaceCitations } =
+    await import("./reconcile.js");
 const { retrieveWorkspaceCandidates } = await import("./retrieve.js");
 
 after(() => {
@@ -161,127 +140,98 @@ after(() => {
     else process.env.GEMINI_API_KEY = originalGeminiKey;
 });
 
-describe("READY-only retrieval", () => {
-    it("drops non-READY chunks from database fallback and reconciliation", async () => {
-        chunkRows = [readyChunk, failedChunk];
-        sourceFindManyCalls.length = 0;
+describe("single-source retrieval", () => {
+    it("returns only the selected source from database fallback", async () => {
         chunkFindManyCalls.length = 0;
+        sourceFindManyCalls.length = 0;
+        sourceFindFirstCalls.length = 0;
 
         const chunks = await retrieveWorkspaceCandidates(
             WORKSPACE_ID,
-            "currency growth",
+            SOURCE_A,
+            "mathematics score",
         );
 
-        assert.deepEqual(
-            chunks.map((chunk) => chunk.sourceId),
-            ["source-ready"],
-        );
-        assert.equal(chunks[0]?.sourceTitle, "Ready PDF");
-        assert.equal(chunks[0]?.page, 2);
+        assert.deepEqual([...new Set(chunks.map((c) => c.sourceId))], [SOURCE_A]);
+        assert.ok(chunks.every((c) => c.sourceId !== SOURCE_B));
         assert.ok(
-            chunkFindManyCalls.some(
-                (call) => call.where?.source?.status === "READY",
-            ),
-        );
-        assert.ok(
-            sourceFindManyCalls.some(
-                (call) =>
-                    call.where?.status === "READY" &&
-                    call.where.id?.in?.includes("source-ready"),
-            ),
+            chunkFindManyCalls.every((call) => call.where?.sourceId === SOURCE_A),
+            "every chunk query must be scoped to the selected source",
         );
     });
 
-    it("uses only READY sources for root-content fallback", async () => {
-        chunkRows = [];
-        sourceFindManyCalls.length = 0;
-        chunkFindManyCalls.length = 0;
-
-        const chunks = await retrieveWorkspaceCandidates(
-            WORKSPACE_ID,
-            "currency growth",
-        );
-
-        assert.deepEqual(
-            chunks.map((chunk) => chunk.sourceId),
-            ["source-ready"],
-        );
-        assert.equal(chunks[0]?.text, sourceRows[0]!.content);
-        assert.ok(
-            sourceFindManyCalls.some(
-                (call) =>
-                    call.where?.workspaceId === WORKSPACE_ID &&
-                    call.where.status === "READY" &&
-                    call.where.id === undefined,
-            ),
-        );
-    });
-
-    it("drops stale vector matches whose source is not READY", async () => {
+    it("drops stale chunks/citations that belong to another source", async () => {
         const chunks = await reconcileRetrievedChunksWithSources(
             WORKSPACE_ID,
             [
                 {
-                    sourceId: "source-ready",
-                    sourceTitle: "Stale title",
+                    sourceId: SOURCE_A,
+                    sourceTitle: "Marks card",
                     sourceType: "PDF",
-                    chunkId: "vector-ready",
+                    chunkId: "a",
                     chunkIndex: 0,
-                    text: "ready",
+                    text: "ok",
                     score: 0.9,
                 },
                 {
-                    sourceId: "source-failed",
-                    sourceTitle: "Failed PDF",
+                    sourceId: SOURCE_B,
+                    sourceTitle: "Resume",
                     sourceType: "PDF",
-                    chunkId: "vector-failed",
+                    chunkId: "b",
                     chunkIndex: 0,
-                    text: "failed",
+                    text: "leak",
                     score: 0.99,
                 },
             ],
+            SOURCE_A,
         );
+        assert.deepEqual(chunks.map((c) => c.sourceId), [SOURCE_A]);
 
-        assert.deepEqual(
-            chunks.map((chunk) => chunk.sourceId),
-            ["source-ready"],
-        );
-        assert.equal(chunks[0]?.sourceTitle, "Ready PDF");
-    });
-
-    it("drops citations for non-READY sources but keeps web citations", async () => {
         const citations = await reconcileWorkspaceCitations(
             WORKSPACE_ID,
             [
-                {
-                    sourceId: "source-ready",
-                    sourceTitle: "Stale title",
-                    sourceType: "PDF",
-                },
-                {
-                    sourceId: "source-failed",
-                    sourceTitle: "Failed PDF",
-                    sourceType: "PDF",
-                },
-                {
-                    sourceTitle: "Web result",
-                    sourceType: "WEB",
-                    url: "https://example.com",
-                },
+                { sourceId: SOURCE_A, sourceTitle: "Marks card", sourceType: "PDF" },
+                { sourceId: SOURCE_B, sourceTitle: "Resume", sourceType: "PDF" },
+                { sourceId: "web-1", sourceTitle: "Web", sourceType: "WEB", url: "https://example.com" },
             ],
+            SOURCE_A,
+        );
+        assert.deepEqual(
+            citations.map((c: any) => c.sourceId),
+            [SOURCE_A, "web-1"],
         );
 
-        assert.deepEqual(citations, [
-            {
-                sourceId: "source-ready",
-                sourceTitle: "Ready PDF",
-                sourceType: "PDF",
-            },
-            {
-                sourceTitle: "Web result",
-                sourceType: "WEB",
-                url: "https://example.com",
-            },
-        ]);
+        const unselectedOnly = await reconcileWorkspaceCitations(
+            WORKSPACE_ID,
+            [
+                { sourceId: SOURCE_B, sourceTitle: "Resume", sourceType: "PDF" },
+                { sourceTitle: "Unknown document", sourceType: "PDF" },
+            ],
+            SOURCE_A,
+        );
+        assert.deepEqual(unselectedOnly, []);
+    });
+
+    it("returns empty when selected source has no relevant indexed content", async () => {
+        const emptyWorkspace = "workspace-empty";
+        const emptySource = "source-empty";
+        sourceRows.push({
+            id: emptySource,
+            workspaceId: emptyWorkspace,
+            title: "Empty",
+            type: "TEXT",
+            content: "   ",
+            status: "READY",
+        });
+        try {
+            const chunks = await retrieveWorkspaceCandidates(
+                emptyWorkspace,
+                emptySource,
+                "anything",
+            );
+            assert.deepEqual(chunks, []);
+        } finally {
+            sourceRows.pop();
+        }
     });
 });

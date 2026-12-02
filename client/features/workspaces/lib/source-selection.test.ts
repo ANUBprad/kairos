@@ -1,69 +1,72 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  includeNewSourceIds,
-  parsePersistedSelection,
-  pruneSelectedSourceIds,
-  selectedSourcesStorageKey,
+  parsePersistedSourceId,
+  pruneSelectedSourceId,
+  selectedSourceStorageKey,
+  toggleSelectedSourceId,
 } from "./source-selection.js";
 
-describe("selected sources storage key", () => {
-  it("is workspace-scoped and stable", () => {
+describe("active source storage key", () => {
+  it("is workspace-scoped, singular, and stable", () => {
     assert.equal(
-      selectedSourcesStorageKey("ws_1"),
-      "kairos_selected_sources_ws_1",
+      selectedSourceStorageKey("ws_1"),
+      "kairos_selected_source_ws_1",
     );
   });
 });
 
-describe("parsePersistedSelection", () => {
+describe("parsePersistedSourceId", () => {
   it("returns null when nothing is stored", () => {
-    assert.equal(parsePersistedSelection(null), null);
+    assert.equal(parsePersistedSourceId(null), null);
   });
 
-  it("returns null for malformed or non-array values", () => {
-    assert.equal(parsePersistedSelection("not json"), null);
-    assert.equal(parsePersistedSelection("{}"), null);
+  it("returns the one persisted source id", () => {
+    assert.equal(parsePersistedSourceId('"source-a"'), "source-a");
+    assert.equal(parsePersistedSourceId('  "source-b"  '), "source-b");
   });
 
-  it("drops non-string IDs", () => {
-    assert.deepEqual(parsePersistedSelection('["a",1,null,"b"]'), ["a", "b"]);
-  });
-});
-
-describe("pruneSelectedSourceIds", () => {
-  it("fixes 4/2 active by dropping stale IDs", () => {
-    assert.deepEqual(
-      pruneSelectedSourceIds(["a", "b", "gone", "also-gone"], ["a", "b"]),
-      ["a", "b"],
-    );
+  it("rejects malformed and non-string values", () => {
+    assert.equal(parsePersistedSourceId("not json"), null);
+    assert.equal(parsePersistedSourceId("{}"), null);
+    assert.equal(parsePersistedSourceId("42"), null);
+    assert.equal(parsePersistedSourceId("null"), null);
+    assert.equal(parsePersistedSourceId('""'), null);
+    assert.equal(parsePersistedSourceId('"   "'), null);
   });
 
-  it("removes duplicates and preserves order", () => {
-    assert.deepEqual(pruneSelectedSourceIds(["b", "a", "b"], ["a", "b", "c"]), [
-      "b",
-      "a",
-    ]);
-  });
-
-  it("never returns more IDs than available sources", () => {
-    const result = pruneSelectedSourceIds(["a", "a", "a"], ["a"]);
-    assert.ok(result.length <= 1);
+  it("rejects legacy multi-source arrays instead of taking the first id", () => {
+    assert.equal(parsePersistedSourceId('["source-a"]'), null);
+    assert.equal(parsePersistedSourceId('["source-a", "source-b"]'), null);
+    assert.equal(parsePersistedSourceId("[]"), null);
   });
 });
 
-describe("includeNewSourceIds", () => {
-  it("selects new sources but keeps deselected ones off", () => {
-    assert.deepEqual(
-      includeNewSourceIds(["a"], ["a", "b", "c"], ["a", "b"]),
-      ["a", "c"],
-    );
+describe("pruneSelectedSourceId", () => {
+  it("clears a deleted or stale source", () => {
+    assert.equal(pruneSelectedSourceId("gone", ["a", "b"]), null);
+    assert.equal(pruneSelectedSourceId("a", []), null);
   });
 
-  it("prunes deleted sources at the same time", () => {
-    assert.deepEqual(
-      includeNewSourceIds(["a", "gone"], ["a", "b"], ["a", "gone", "b"]),
-      ["a"],
-    );
+  it("keeps an id that still exists", () => {
+    assert.equal(pruneSelectedSourceId("b", ["a", "b"]), "b");
+  });
+
+  it("keeps no active source when nothing was selected", () => {
+    assert.equal(pruneSelectedSourceId(null, ["a", "b"]), null);
+  });
+});
+
+describe("toggleSelectedSourceId", () => {
+  it("selects a source when none is active", () => {
+    assert.equal(toggleSelectedSourceId(null, "a"), "a");
+  });
+
+  it("replaces the active source when another is clicked", () => {
+    assert.equal(toggleSelectedSourceId("a", "b"), "b");
+  });
+
+  it("clears the active source when it is clicked again", () => {
+    assert.equal(toggleSelectedSourceId("a", "a"), null);
   });
 });

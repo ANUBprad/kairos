@@ -1,7 +1,9 @@
 import { generateText } from "ai";
-import { CHAT_PROVIDER } from "../lib/ai-config.js";
+import { CHAT_PROVIDER, FAST_CHAT_MODEL } from "../lib/ai-config.js";
+
 import { getChatModel } from "../lib/ai-model.js";
 import { logger } from "../lib/logger.js";
+import { resolveSingleSourceScope } from "../lib/rag/source-scope.js";
 import { ProviderError, ValidationError } from "../types/app-error.js";
 import { getWorkspaceByIdForUser } from "./workspace.services.js";
 
@@ -10,13 +12,12 @@ const MAX_ENHANCED_LENGTH = 2000;
 /** Builds provider-neutral instructions for the active chat model. */
 export function buildEnhancePromptInstructions(
     prompt: string,
-    sourcesCount?: number,
+    sourceTitle?: string,
 ): { system: string; prompt: string } {
     const trimmed = prompt.trim();
-    const sourceContext =
-        sourcesCount && sourcesCount > 0
-            ? `${sourcesCount} notebook source(s) are selected. Refer to them only as "the selected sources"; do not name, invent or add facts from them.`
-            : "No notebook sources are selected. Keep the query self-contained and do not imply grounded sources.";
+    const sourceContext = sourceTitle?.trim()
+        ? `Exactly one notebook source is active: "${sourceTitle.trim()}". Refer to it only as "the selected source"; do not name, invent or add facts from it.`
+        : "No notebook source is selected. Keep the query self-contained and do not imply grounded sources.";
 
     const system = [
         "You rewrite user queries for Kairos, a research notebook assistant.",
@@ -89,20 +90,21 @@ export async function enhanceChatPromptForWorkspace(
     workspaceId: string,
     userId: string,
     prompt: string,
-    sourcesCount?: number,
+    sourceId: unknown,
 ) {
     await getWorkspaceByIdForUser(workspaceId, userId);
+    const source = await resolveSingleSourceScope(workspaceId, sourceId);
 
     const trimmed = prompt.trim();
     if (!trimmed) {
         throw new ValidationError("Prompt cannot be empty");
     }
 
-    const messages = buildEnhancePromptInstructions(trimmed, sourcesCount);
+    const messages = buildEnhancePromptInstructions(trimmed, source.title);
 
     try {
         const { text } = await generateText({
-            model: getChatModel(),
+            model: getChatModel(FAST_CHAT_MODEL),
             system: messages.system,
             prompt: messages.prompt,
             temperature: 0.25,

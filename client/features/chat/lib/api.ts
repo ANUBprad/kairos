@@ -1,18 +1,26 @@
 import { apiFetch } from "@/shared/lib/api";
 import type { ChatMessage, Conversation } from "./types";
 
-export function listConversations(workspaceId: string) {
+function sourceScopeQuery(sourceId: string): string {
+    return `?sourceId=${encodeURIComponent(sourceId)}`;
+}
+
+export function listConversations(workspaceId: string, sourceId: string) {
     return apiFetch<Conversation[]>(
-        `/api/workspaces/${workspaceId}/conversations`,
+        `/api/workspaces/${workspaceId}/conversations${sourceScopeQuery(sourceId)}`,
     );
 }
 
-export function createConversation(workspaceId: string, title?: string) {
+export function createConversation(
+    workspaceId: string,
+    sourceId: string,
+    title?: string,
+) {
     return apiFetch<Conversation>(
         `/api/workspaces/${workspaceId}/conversations`,
         {
             method: "POST",
-            body: JSON.stringify(title ? { title } : {}),
+            body: JSON.stringify({ sourceId, ...(title ? { title } : {}) }),
         },
     );
 }
@@ -20,22 +28,23 @@ export function createConversation(workspaceId: string, title?: string) {
 export function listConversationMessages(
     workspaceId: string,
     conversationId: string,
+    sourceId: string,
 ) {
     return apiFetch<ChatMessage[]>(
-        `/api/workspaces/${workspaceId}/conversations/${conversationId}/messages`,
+        `/api/workspaces/${workspaceId}/conversations/${conversationId}/messages${sourceScopeQuery(sourceId)}`,
     );
 }
 
 export function enhanceChatPrompt(
     workspaceId: string,
     prompt: string,
-    sourcesCount?: number,
+    sourceId: string,
 ) {
     return apiFetch<{ enhanced: string }>(
         `/api/workspaces/${workspaceId}/chat/enhance-prompt`,
         {
             method: "POST",
-            body: JSON.stringify({ prompt, sourcesCount }),
+            body: JSON.stringify({ prompt, sourceId }),
         },
     );
 }

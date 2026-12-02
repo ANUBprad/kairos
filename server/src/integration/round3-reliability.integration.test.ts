@@ -70,6 +70,7 @@ describe("round 3 reliability (integration)", () => {
                 type: "SUMMARY",
                 title: "Round 3 test artifact",
                 status: "PENDING",
+                sourceIds: [fixture.sourceId],
             },
         });
         await db.source.create({

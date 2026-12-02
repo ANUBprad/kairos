@@ -6,24 +6,15 @@ import { SOURCE_TYPE_LABELS } from "../lib/constants";
 import { SourceItem } from "./source-item";
 import { AddSourceDialog } from "./add-source-dialog";
 import { SourcePreviewDialog } from "./source-preview-dialog";
-import {
-  Plus,
-  Search,
-  CheckSquare,
-  Square,
-  Minus,
-  FileBox,
-  Layers,
-} from "lucide-react";
+import { Plus, Search, Check, X, FileBox, Layers } from "lucide-react";
 import { useReimportSource, useReprocessSource } from "../hooks/use-sources";
 
 interface SourcesPanelProps {
   workspaceId?: string;
   sources: Source[];
-  selectedSourceIds: string[];
-  onToggleSelect: (id: string) => void;
-  onSelectAll: (ids: string[]) => void;
-  onDeselectAll: (ids: string[]) => void;
+  activeSourceId: string | null;
+  onSelectSource: (id: string) => void;
+  onDeselectSource: (id: string) => void;
   onUploadPdf: (file: File, title?: string) => Promise<unknown>;
   onImportWebsite: (url: string, title?: string) => Promise<unknown>;
   onImportYoutube: (url: string, title?: string) => Promise<unknown>;
@@ -35,10 +26,9 @@ interface SourcesPanelProps {
 export function SourcesPanel({
   workspaceId,
   sources,
-  selectedSourceIds,
-  onToggleSelect,
-  onSelectAll,
-  onDeselectAll,
+  activeSourceId,
+  onSelectSource,
+  onDeselectSource,
   onUploadPdf,
   onImportWebsite,
   onImportYoutube,
@@ -67,13 +57,7 @@ export function SourcesPanel({
       )
     : sources;
 
-  const visibleIds = filteredSources.map((s) => s.id);
-  const allVisibleSelected =
-    visibleIds.length > 0 &&
-    visibleIds.every((id) => selectedSourceIds.includes(id));
-  const someVisibleSelected = visibleIds.some((id) =>
-    selectedSourceIds.includes(id),
-  );
+  const activeSource = sources.find((source) => source.id === activeSourceId);
 
   return (
     <div className="flex h-full select-none flex-col border-r border-border bg-panel text-foreground">
@@ -117,34 +101,35 @@ export function SourcesPanel({
 
         {sources.length > 0 && (
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                allVisibleSelected
-                  ? onDeselectAll(visibleIds)
-                  : onSelectAll(visibleIds)
-              }
-              aria-pressed={allVisibleSelected}
-              className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-brand focus-visible:text-brand motion-reduce:transition-none"
-            >
-              {allVisibleSelected ? (
-                <CheckSquare className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-              ) : someVisibleSelected ? (
-                <Minus className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-              ) : (
-                <Square className="size-3.5 shrink-0" aria-hidden="true" />
-              )}
-              <span className="truncate">
-                {allVisibleSelected ? "Deselect all" : "Select all"}
-                {needle && filteredSources.length !== sources.length
-                  ? ` (${filteredSources.length})`
-                  : ""}
+            {activeSource ? (
+              <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                <Check className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+                <span className="shrink-0">Active:</span>
+                <span
+                  className="truncate font-medium text-foreground"
+                  title={activeSource.title}
+                >
+                  {activeSource.title}
+                </span>
+              </div>
+            ) : (
+              <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                Select one source to ground chat and artifacts.
               </span>
-            </button>
+            )}
 
-            <span className="kairos-tag shrink-0 font-mono text-[10px]">
-              {selectedSourceIds.length}/{sources.length} active
-            </span>
+            {activeSource && (
+              <button
+                type="button"
+                onClick={() => onDeselectSource(activeSource.id)}
+                title="Clear the active source"
+                aria-label="Clear the active source"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-brand focus-visible:text-brand motion-reduce:transition-none"
+              >
+                <X className="size-3" aria-hidden="true" />
+                <span>Clear</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -212,8 +197,12 @@ export function SourcesPanel({
             <SourceItem
               key={source.id}
               source={source}
-              isSelected={selectedSourceIds.includes(source.id)}
-              onToggleSelect={onToggleSelect}
+              isSelected={activeSourceId === source.id}
+              onToggleSelect={(id) =>
+                activeSourceId === id
+                  ? onDeselectSource(id)
+                  : onSelectSource(id)
+              }
               onDelete={onDeleteSource}
               onPreview={(s) => setPreviewSource(s)}
               onRetry={

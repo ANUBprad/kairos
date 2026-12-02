@@ -1,21 +1,17 @@
 /**
  * Fast title generation for learning artifacts.
  *
- * Uses the configured Groq chat model. No Gemini/OpenAI fallback is performed;
- * failures return the deterministic fallback title.
+ * Uses the centrally configured chat provider's fast model. No provider is
+ * implicitly switched and no fallback API key is attempted; failures return a
+ * deterministic title so a title request can never widen document scope.
  */
 
-import { GROQ_FAST_CHAT_MODEL } from "./ai-config.js";
+import { generateText } from "ai";
+import { FAST_CHAT_MODEL } from "./ai-config.js";
+import { getChatModel } from "./ai-model.js";
 import { logger } from "./logger.js";
 
-const GROQ_TITLE_TIMEOUT_MS = 15_000;
-
-function groqHeaders(apiKey: string): Record<string, string> {
-    return {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-    };
-}
+const TITLE_TIMEOUT_MS = 15_000;
 
 /**
  * Generates a descriptive, context-aware title (3-7 words) for a learning artifact.
@@ -25,7 +21,6 @@ export async function generateArtifactTitle(
     sourceText: string,
     fallbackTitle?: string,
 ): Promise<string> {
-    const apiKey = process.env.GROQ_API_KEY?.trim();
     const typeLabel =
         {
             SUMMARY: "Summary",
@@ -40,59 +35,42 @@ export async function generateArtifactTitle(
     const defaultFallback =
         fallbackTitle || `${typeLabel} · ${new Date().toLocaleDateString()}`;
 
-    if (!apiKey || !sourceText?.trim()) {
+    if (!sourceText?.trim()) {
         return defaultFallback;
     }
 
     const prompt = [
         "You are a concise, smart title generator for an AI learning workbench.",
-        `The user is creating a "${typeLabel}" artifact from their study materials.`,
-        "Generate a specific, descriptive, and engaging title (3 to 7 words max) that accurately reflects the core subject/topic of the source content.",
+        `The user is creating a "${typeLabel}" artifact from one explicitly selected document.`,
+        "Generate a specific, descriptive, and engaging title (3 to 7 words max) that accurately reflects the core subject/topic of the document.",
         "Guidelines:",
         "- Be specific to the subject.",
         "- Do NOT wrap in quotation marks.",
         '- Do NOT include words like "Title:", "A Summary of", or markdown asterisks.',
         "- Return ONLY the clean, raw title string.",
         "",
-        "Source Excerpt:",
+        "Selected document excerpt:",
         sourceText.slice(0, 5000),
     ].join("\n");
 
     try {
-        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: groqHeaders(apiKey),
-            signal: AbortSignal.timeout(GROQ_TITLE_TIMEOUT_MS),
-            body: JSON.stringify({
-                model: GROQ_FAST_CHAT_MODEL,
-                messages: [{ role: "user", content: prompt }],
-                temperature: 0.2,
-                max_tokens: 80,
-            }),
+        const { text } = await generateText({
+            model: getChatModel(FAST_CHAT_MODEL),
+            prompt,
+            temperature: 0.2,
+            maxOutputTokens: 80,
+            abortSignal: AbortSignal.timeout(TITLE_TIMEOUT_MS),
         });
 
-        if (!response.ok) {
-            logger.warn("Groq title generation request failed", {
-                status: response.status,
-                model: GROQ_FAST_CHAT_MODEL,
-            });
-            return defaultFallback;
-        }
-
-        const data = (await response.json()) as {
-            choices?: Array<{ message?: { content?: string | null } }>;
-        };
-        const text = data.choices?.[0]?.message?.content?.trim() ?? "";
-        if (!text) return defaultFallback;
-
         const clean = text
+            .trim()
             .replace(/^["'`]|["'`]$/g, "")
             .replace(/^\*\*|\*\*$/g, "")
             .replace(/^Title:\s*/i, "")
             .trim();
         return clean.length > 2 ? clean : defaultFallback;
     } catch (error) {
-        logger.warn("Groq title generation failed", {
+        logger.warn("Artifact title generation failed", {
             error: error instanceof Error ? error.name : "UnknownError",
         });
         return defaultFallback;

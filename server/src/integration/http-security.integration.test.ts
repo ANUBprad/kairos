@@ -303,8 +303,8 @@ describe("http security (integration)", () => {
                 `/api/workspaces/${workspaceId}/sources/${source.id}/chunks`,
                 `/api/workspaces/${workspaceId}/artifacts`,
                 `/api/workspaces/${workspaceId}/artifacts/${artifact.id}`,
-                `/api/workspaces/${workspaceId}/conversations`,
-                `/api/workspaces/${workspaceId}/conversations/${conversation.id}/messages`,
+                `/api/workspaces/${workspaceId}/conversations?sourceId=${source.id}`,
+                `/api/workspaces/${workspaceId}/conversations/${conversation.id}/messages?sourceId=${source.id}`,
                 `/api/audio/${workspaceId}/${artifact.id}`,
             ];
             for (const path of paths) {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { ArrowUp, Globe, Zap } from "lucide-react";
+import { AlertCircle, ArrowUp, FileText, Globe, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CircularLoader } from "@/components/ui/circular-loader";
@@ -20,7 +20,8 @@ interface ChatInputProps {
   onSendMessage: (message: string) => void;
   onStopStreaming?: () => void;
   isStreaming: boolean;
-  selectedSourcesCount: number;
+  activeSourceId: string | null;
+  activeSourceTitle?: string | null;
   webSearchEnabled: boolean;
   onToggleWebSearch: () => void;
 }
@@ -30,7 +31,8 @@ export function ChatInput({
   onSendMessage,
   onStopStreaming,
   isStreaming,
-  selectedSourcesCount,
+  activeSourceId,
+  activeSourceTitle,
   webSearchEnabled,
   onToggleWebSearch,
 }: ChatInputProps) {
@@ -66,7 +68,15 @@ export function ChatInput({
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!input.trim() || isStreaming || isOutOfCredits || isEnhancing) return;
+    if (
+      !input.trim() ||
+      isStreaming ||
+      isOutOfCredits ||
+      isEnhancing ||
+      !activeSourceId
+    ) {
+      return;
+    }
 
     if (isOutOfCredits) {
       const resetHint = nextCreditResetAt
@@ -87,7 +97,15 @@ export function ChatInput({
 
   const handleEnhance = async () => {
     const current = input.trim();
-    if (!current || isEnhancing || isStreaming || isOutOfCredits) return;
+    if (
+      !current ||
+      isEnhancing ||
+      isStreaming ||
+      isOutOfCredits ||
+      !activeSourceId
+    ) {
+      return;
+    }
 
     const requestId = ++enhanceRequestRef.current;
     setIsEnhancing(true);
@@ -96,7 +114,7 @@ export function ChatInput({
       const { enhanced } = await enhanceChatPrompt(
         workspaceId,
         current,
-        selectedSourcesCount,
+        activeSourceId,
       );
 
       // Never replace text the user changed while the request was in flight.
@@ -127,7 +145,10 @@ export function ChatInput({
   };
 
   const canEnhance =
-    input.trim().length > 0 && !isStreaming && !isOutOfCredits;
+    input.trim().length > 0 &&
+    !isStreaming &&
+    !isOutOfCredits &&
+    Boolean(activeSourceId);
   const showEnhanceAction = canEnhance && !isEnhancing;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -139,6 +160,32 @@ export function ChatInput({
 
   return (
     <div className="border-t border-border bg-panel px-3 pb-3 pt-3 sm:px-4 sm:pb-4 sm:pt-4">
+      <div
+        role={activeSourceId ? undefined : "status"}
+        className={cn(
+          "mb-2 flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]",
+          activeSourceId
+            ? "border-border bg-muted/40 text-muted-foreground"
+            : "border-warning/30 bg-warning/10 text-warning",
+        )}
+      >
+        {activeSourceId ? (
+          <FileText className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+        ) : (
+          <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+        )}
+        <span className="min-w-0 truncate">
+          {activeSourceId ? (
+            <>
+              <span className="font-medium text-foreground">Active source:</span>{" "}
+              {activeSourceTitle || "Selected source"}
+            </>
+          ) : (
+            "Select a source in the Sources panel to start chatting."
+          )}
+        </span>
+      </div>
+
       {isOutOfCredits && (
         <div
           role="status"
@@ -190,12 +237,14 @@ export function ChatInput({
           placeholder={
             isOutOfCredits
               ? "Top up your credits to send messages..."
-              : selectedSourcesCount > 0
-                ? `Ask a question about your ${selectedSourcesCount} selected source${selectedSourcesCount === 1 ? "" : "s"}...`
-                : "Ask anything, or add sources to ground your chat..."
+              : activeSourceId
+                ? activeSourceTitle
+                  ? `Ask a question about "${activeSourceTitle}"...`
+                  : "Ask a question about the active source..."
+                : "Select a source to start chatting..."
           }
           rows={1}
-          disabled={isStreaming || isOutOfCredits}
+          disabled={isStreaming || isOutOfCredits || !activeSourceId}
           aria-label="Chat message"
           className="block min-h-14 w-full resize-none bg-transparent px-3.5 pb-2 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 sm:pt-4"
         />
@@ -263,11 +312,18 @@ export function ChatInput({
             ) : (
               <button
                 type="submit"
-                disabled={!input.trim() || isOutOfCredits || isEnhancing}
+                disabled={
+                  !input.trim() ||
+                  isOutOfCredits ||
+                  isEnhancing ||
+                  !activeSourceId
+                }
                 title={
-                  isOutOfCredits
-                    ? "Top up credits to send messages"
-                    : `Send message (${CREDIT_COSTS.CHAT_MESSAGE} credit)`
+                  !activeSourceId
+                    ? "Select a source first"
+                    : isOutOfCredits
+                      ? "Top up credits to send messages"
+                      : `Send message (${CREDIT_COSTS.CHAT_MESSAGE} credit)`
                 }
                 aria-label="Send message"
                 className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"

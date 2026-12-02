@@ -37,6 +37,10 @@ export function SourceItem({
   const canReimport = canReimportSource(source);
   const failure = describeSourceFailure(source);
   const busy = isRetrying || isReimporting;
+  // Only READY sources can ground chat/artifacts. A selected source that later
+  // leaves READY can still be cleared, but no other unusable source can become
+  // active and produce a server-side rejection later.
+  const canActivate = isSelected || source.status === "READY";
 
   return (
     <div
@@ -52,15 +56,28 @@ export function SourceItem({
         <button
           type="button"
           onClick={() => onToggleSelect(source.id)}
+          disabled={!canActivate}
           aria-label={
-            isSelected ? `Deselect ${source.title}` : `Select ${source.title}`
+            isSelected
+              ? `Deselect ${source.title}`
+              : canActivate
+                ? `Set ${source.title} as the active source`
+                : `${source.title} is not ready to be the active source`
           }
           aria-pressed={isSelected}
+          title={
+            isSelected
+              ? "Deselect this source"
+              : canActivate
+                ? "Set as the active source (replaces the current one)"
+                : "Wait for this source to finish processing before selecting it"
+          }
           className={cn(
             "flex size-4 shrink-0 items-center justify-center rounded border transition-colors motion-reduce:transition-none",
             isSelected
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-surface hover:border-brand",
+            !canActivate && "cursor-not-allowed opacity-40 hover:border-border",
           )}
         >
           {isSelected && <Check className="size-3 stroke-3" aria-hidden="true" />}
@@ -81,6 +98,11 @@ export function SourceItem({
           </button>
 
           <div className="mt-0.5 flex flex-wrap items-center gap-1">
+            {isSelected && (
+              <span className="rounded-full border border-brand/30 bg-brand-quiet px-1.5 py-0 text-[10px] font-medium text-brand">
+                Active
+              </span>
+            )}
             <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
               {SOURCE_TYPE_LABELS[source.type]}
             </span>

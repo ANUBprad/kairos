@@ -17,6 +17,8 @@ export type ChatCitation = {
 export type Conversation = {
     id: string;
     workspaceId: string;
+    /** Every conversation is bound to exactly one source. */
+    sourceId: string;
     title: string | null;
     createdAt: string;
     updatedAt: string;

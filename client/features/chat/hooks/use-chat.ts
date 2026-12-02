@@ -8,15 +8,19 @@ import { useChatPreferences } from "../stores/chat-preferences";
 import { useUpgradeModal } from "@/features/billing";
 
 
-export function useChat(workspaceId: string, activeConversationId?: string) {
+export function useChat(
+  workspaceId: string,
+  activeSourceId?: string | null
+) {
   const queryClient = useQueryClient();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentConversationId, setCurrentConversationId] = useState<string | undefined>(
-    activeConversationId
+    undefined
   );
-  const currentConversationIdRef = useRef<string | undefined>(activeConversationId);
+  const currentConversationIdRef = useRef<string | undefined>(undefined);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const scopeRef = useRef(`${workspaceId}:${activeSourceId ?? ""}`);
 
   useEffect(() => {
     currentConversationIdRef.current = currentConversationId;
@@ -33,35 +37,41 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
     [workspaceId, setWebSearch]
   );
 
-  // Load conversations list
+  // Load conversations list for the active source. The server requires the
+  // singular `sourceId` query param on both history endpoints.
   const conversationsQuery = useQuery({
-    queryKey: ["conversations", workspaceId],
+    queryKey: ["conversations", workspaceId, activeSourceId ?? null],
     queryFn: async () => {
-      if (!workspaceId) return [];
+      if (!workspaceId || !activeSourceId) return [];
       const res = await apiClient<Conversation[]>(
-        `/api/workspaces/${workspaceId}/conversations`
+        `/api/workspaces/${workspaceId}/conversations?sourceId=${encodeURIComponent(activeSourceId)}`
       );
       return Array.isArray(res) ? res : [];
     },
-    enabled: !!workspaceId,
+    enabled: !!workspaceId && !!activeSourceId,
   });
 
   // Load messages for current conversation if selected
   const messagesQuery = useQuery({
-    queryKey: ["messages", workspaceId, currentConversationId],
+    queryKey: [
+      "messages",
+      workspaceId,
+      activeSourceId ?? null,
+      currentConversationId,
+    ],
     queryFn: async () => {
-      if (!workspaceId || !currentConversationId) return [];
+      if (!workspaceId || !activeSourceId || !currentConversationId) return [];
       const res = await apiClient<ChatMessage[]>(
-        `/api/workspaces/${workspaceId}/conversations/${currentConversationId}/messages`
+        `/api/workspaces/${workspaceId}/conversations/${currentConversationId}/messages?sourceId=${encodeURIComponent(activeSourceId)}`
       );
       return Array.isArray(res) ? res : [];
     },
-    enabled: !!workspaceId && !!currentConversationId,
+    enabled: !!workspaceId && !!activeSourceId && !!currentConversationId,
   });
 
   /* eslint-disable react-hooks/set-state-in-effect -- existing transcript hydration when the active conversation changes */
   useEffect(() => {
-    if (messagesQuery.data && currentConversationId) {
+    if (messagesQuery.data && currentConversationId && activeSourceId) {
       setMessages(
         messagesQuery.data.map((m) => ({
           ...m,
@@ -69,7 +79,29 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
         }))
       );
     }
-  }, [messagesQuery.data, currentConversationId]);
+  }, [messagesQuery.data, currentConversationId, activeSourceId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // Switching source aborts the in-flight stream and resets any conversation
+  // selected for the previous source so it can never be reused.
+  /* eslint-disable react-hooks/set-state-in-effect -- reset transcript when the source scope changes */
+  useEffect(() => {
+    const scope = `${workspaceId}:${activeSourceId ?? ""}`;
+    if (scopeRef.current === scope) return;
+    scopeRef.current = scope;
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    currentConversationIdRef.current = undefined;
+    setCurrentConversationId(undefined);
+    setMessages([]);
+    setIsStreaming(false);
+
+    queryClient.removeQueries({ queryKey: ["messages", workspaceId] });
+    queryClient.invalidateQueries({ queryKey: ["conversations", workspaceId] });
+  }, [workspaceId, activeSourceId, queryClient]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const deleteConversationMutation = useMutation({
@@ -105,7 +137,7 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
         setMessages([]);
       }
       queryClient.invalidateQueries({
-        queryKey: ["messages", workspaceId, convId],
+        queryKey: ["messages", workspaceId],
       });
     },
   });
@@ -120,7 +152,9 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
 
   const sendMessage = useCallback(
     async (content: string) => {
-      if (!content.trim() || isStreaming) return;
+      // Every chat message is grounded in exactly one explicitly selected
+      // source. Without one, do not fall back to workspace-wide context.
+      if (!content.trim() || isStreaming || !activeSourceId) return;
 
       const activeConvId = currentConversationIdRef.current;
       const userMessageId = `user-${Date.now()}`;
@@ -170,6 +204,7 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
             },
             body: JSON.stringify({
               conversationId: activeConvId,
+              sourceId: activeSourceId,
               messages: payloadMessages,
               webSearch: prefs.webSearch,
             }),
@@ -184,7 +219,7 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
           currentConversationIdRef.current = newConvId;
           setCurrentConversationId(newConvId);
           queryClient.invalidateQueries({
-            queryKey: ["conversations", workspaceId],
+            queryKey: ["conversations", workspaceId, activeSourceId],
           });
         }
 
@@ -335,14 +370,19 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
 
 
         queryClient.invalidateQueries({
-          queryKey: ["conversations", workspaceId],
+          queryKey: ["conversations", workspaceId, activeSourceId],
         });
         queryClient.invalidateQueries({
           queryKey: ["user-usage"],
         });
         if (currentConversationIdRef.current) {
           queryClient.invalidateQueries({
-            queryKey: ["messages", workspaceId, currentConversationIdRef.current],
+            queryKey: [
+              "messages",
+              workspaceId,
+              activeSourceId,
+              currentConversationIdRef.current,
+            ],
           });
         }
       } catch (err: unknown) {
@@ -389,6 +429,7 @@ export function useChat(workspaceId: string, activeConversationId?: string) {
       messages,
       isStreaming,
       workspaceId,
+      activeSourceId,
       prefs.webSearch,
       queryClient,
     ]

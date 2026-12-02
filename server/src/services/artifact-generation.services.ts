@@ -1,7 +1,7 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { getChatModel } from "../lib/ai-model.js";
-import { findSourcesByWorkspaceId } from "../repository/source.repository.js";
+import { resolveSingleSourceScope } from "../lib/rag/source-scope.js";
 import type { ArtifactRecord } from "../repository/artifact.repository.js";
 import { ValidationError } from "../types/app-error.js";
 import {
@@ -89,58 +89,30 @@ const podcastDebateSchema = z.object({
 });
 
 /**
- * Collects and concatenates text from READY workspace sources for artifact generation.
+ * Collects text from exactly one authorized, READY source for artifact generation.
  *
- * @param workspaceId - Workspace whose sources to read
- * @param sourceIds - Optional subset of source ids; defaults to all READY sources
- * @returns Combined source text (max 120k chars) and the ids actually used
- * @throws {ValidationError} When no ready sources exist or none have extracted content
+ * @param workspaceId - Workspace that must own the selected source
+ * @param sourceId - The single explicitly selected source
+ * @returns The source text (max 120k chars) and its verified identity
+ * @throws {ValidationError} When the source is missing, not ready or has no content
  */
 export async function gatherSourceContext(
     workspaceId: string,
-    sourceIds?: string[],
+    sourceId: unknown,
 ) {
-    if (Array.isArray(sourceIds) && sourceIds.length === 0) {
+    const source = await resolveSingleSourceScope(workspaceId, sourceId);
+    const content = source.content?.trim();
+
+    if (!content) {
         throw new ValidationError(
-            "No sources selected. Please select at least one source to generate learning artifacts.",
+            "The selected source has no extracted content yet. Reprocess it or select another source.",
         );
     }
-
-    const sources = await findSourcesByWorkspaceId(workspaceId, {
-        status: "READY",
-    });
-
-    const selected =
-        sourceIds && sourceIds.length > 0
-            ? sources.filter((source) => sourceIds.includes(source.id))
-            : sources;
-
-    if (selected.length === 0) {
-        throw new ValidationError(
-            "No matching ready sources found. Please select ready sources before generating learning tools.",
-        );
-    }
-
-
-    const withContent = selected.flatMap((source) => {
-        const content = source.content?.trim();
-        return content ? [{ title: source.title, content }] : [];
-    });
-
-    if (withContent.length === 0) {
-        throw new ValidationError(
-            "Selected sources have no extracted content yet.",
-        );
-    }
-
-    const text = withContent
-        .map((source) => `# ${source.title}\n\n${source.content}`)
-        .join("\n\n---\n\n")
-        .slice(0, MAX_CONTEXT_CHARS);
 
     return {
-        text,
-        sourceIds: selected.map((source) => source.id),
+        text: `# ${source.title}\n\n${content}`.slice(0, MAX_CONTEXT_CHARS),
+        sourceId: source.id,
+        sourceTitle: source.title,
     };
 }
 
@@ -157,8 +129,10 @@ export async function generateArtifactContent(
     sourceText: string,
 ) {
     const system = [
-        `You are Kairos, an expert learning assistant generating a ${type.toLowerCase()} from workspace source materials.`,
-        "Use ONLY the provided source content. Do not invent facts not supported by the sources.",
+        `You are Kairos, an expert learning assistant generating a ${type.toLowerCase()} from one explicitly selected document.`,
+        "Use ONLY the provided document content. Never broaden scope to other documents, prior answers or general knowledge.",
+        "Distinguish statements stated in the document, calculations you derive from them, your interpretations, and information that is unavailable.",
+        "If the document does not contain the requested information, say so explicitly instead of inventing it.",
         "Be clear, educational, and well-structured.",
     ].join("\n");
 
@@ -167,7 +141,7 @@ export async function generateArtifactContent(
             const result = await generateText({
                 model: getChatModel(),
                 system,
-                prompt: `Write a comprehensive markdown summary of the following sources:\n\n${sourceText}`,
+                prompt: `Write a comprehensive markdown summary of the following selected document:\n\n${sourceText}`,
             });
             return { markdown: result.text };
         }
@@ -203,7 +177,7 @@ export async function generateArtifactContent(
                 model: getChatModel(),
                 system,
                 output: Output.object({ schema: mindmapSchema }),
-                prompt: `Generate a structured, deeply informative mind map strictly from the provided source materials.
+                prompt: `Generate a structured, deeply informative mind map strictly from the provided selected document.
 1. The root node (id: "1") MUST be the exact central subject/title of the provided material.
 2. Create 3 to 6 major theme/category nodes (e.g. id "2", "3", etc.) branching out from the root node.
 3. Under each major theme node, attach 2 to 5 specific sub-branches or concept nodes detailing concrete findings, definitions, examples, or mechanisms from the text.
@@ -230,12 +204,12 @@ Source material:\n\n${sourceText}`,
                     "Generate a concise 1-minute audio debate dialogue between two sharp, articulate AI hosts: Alex and Jordan.",
                     "- Alex: Analytical, inquisitive, grounded in facts, raises tough questions and examines evidence.",
                     "- Jordan: Big-picture, energetic, challenges assumptions, offers contrasting perspectives and real-world analogies.",
-                    "The conversation should be conversational, engaging, and genuinely debate key ideas, trade-offs, and insights from the provided sources.",
+                    "The conversation should be conversational, engaging, and genuinely debate key ideas, trade-offs, and insights from the provided document only.",
                     "Use spoken, audio-friendly language (no markdown syntax, no bullet points, no URLs, no citations like [1]).",
                     "CRITICAL: Keep the debate strictly to 5-6 short, punchy turns (~20-25 words each, total ~130 words) so it fits into a 1-minute audio show.",
                 ].join("\n"),
                 output: Output.object({ schema: podcastDebateSchema }),
-                prompt: `Produce a 5-6 turn, 1-minute audio debate analyzing the following source materials:\n\n${sourceText}`,
+                prompt: `Produce a 5-6 turn, 1-minute audio debate analyzing only the following selected document:\n\n${sourceText}`,
             });
 
             const debateData = result.output;

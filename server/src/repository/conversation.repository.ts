@@ -4,6 +4,7 @@ import prisma from "../lib/db.js";
 export const conversationSelect = {
     id: true,
     workspaceId: true,
+    sourceId: true,
     title: true,
     summary: true,
     summaryMessageCount: true,
@@ -22,9 +23,15 @@ export type ConversationRecord = Prisma.ConversationGetPayload<{
  * @param workspaceId - Workspace identifier
  * @returns Promise resolving to list of conversation records
  */
-export function findConversationsByWorkspaceId(workspaceId: string) {
+export function findConversationsByWorkspaceId(
+    workspaceId: string,
+    sourceId?: string,
+) {
     return prisma.conversation.findMany({
-        where: { workspaceId },
+        where: {
+            workspaceId,
+            ...(sourceId ? { sourceId } : {}),
+        },
         select: conversationSelect,
         orderBy: { updatedAt: "desc" },
         take: 100,
@@ -62,17 +69,23 @@ export function findConversationByIdAndWorkspaceId(
 }
 
 /**
- * Inserts a new conversation record into PostgreSQL.
+ * Inserts a new conversation record bound to exactly one source.
  *
  * @param workspaceId - Workspace identifier
  * @param title - Optional display title for the conversation
+ * @param sourceId - The document this conversation may discuss
  * @returns Promise resolving to created conversation record
  */
-export function createConversationRecord(workspaceId: string, title?: string) {
+export function createConversationRecord(
+    workspaceId: string,
+    title?: string,
+    sourceId?: string,
+) {
     return prisma.conversation.create({
         data: {
             workspaceId,
             title: title ?? null,
+            sourceId: sourceId ?? null,
         },
         select: conversationSelect,
     });

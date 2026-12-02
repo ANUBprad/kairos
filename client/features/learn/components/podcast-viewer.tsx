@@ -36,7 +36,7 @@ interface PodcastViewerProps {
 const SUGGESTED_INTERRUPTIONS = [
   "Can you give a concrete real-world example of this?",
   "What are the biggest trade-offs or limitations mentioned?",
-  "How does this connect to earlier findings in the sources?",
+  "How does this connect to earlier findings in the source?",
   "Could you summarize the main takeaway in simpler terms?",
 ];
 

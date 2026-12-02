@@ -206,9 +206,13 @@ export async function deleteWorkspaceVectors(workspaceId: string) {
 }
 
 /**
- * Queries a workspace namespace for the most similar vectors to a query embedding.
+ * Queries one source inside a workspace namespace for similar vectors.
+ *
+ * The source filter is mandatory: there is no workspace-wide query helper, so
+ * a caller cannot accidentally retrieve chunks from an unselected document.
  *
  * @param workspaceId - Pinecone namespace to search
+ * @param sourceId - The only source whose vectors may match
  * @param vector - Query embedding vector with configured dimensions
  * @param topK - Maximum number of matches to return
  * @returns Pinecone match objects with scores and metadata
@@ -216,6 +220,7 @@ export async function deleteWorkspaceVectors(workspaceId: string) {
  */
 export async function queryWorkspaceVectors(
     workspaceId: string,
+    sourceId: string,
     vector: number[],
     topK: number,
 ) {
@@ -226,6 +231,7 @@ export async function queryWorkspaceVectors(
         topK,
         includeMetadata: true,
         filter: {
+            sourceId: { $eq: sourceId },
             embeddingProvider: { $eq: identity.embeddingProvider },
             embeddingModel: { $eq: identity.embeddingModel },
             embeddingDimensions: { $eq: identity.embeddingDimensions },

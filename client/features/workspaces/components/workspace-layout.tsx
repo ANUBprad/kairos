@@ -22,10 +22,9 @@ import { ChatPanel, useChat } from "@/features/chat";
 import { StudioPanel, useArtifacts } from "@/features/learn";
 import { useWorkspace } from "../hooks/use-workspace";
 import {
-  includeNewSourceIds,
-  parsePersistedSelection,
-  pruneSelectedSourceIds,
-  selectedSourcesStorageKey,
+  parsePersistedSourceId,
+  pruneSelectedSourceId,
+  selectedSourceStorageKey,
 } from "../lib/source-selection";
 import { Layers, MessageSquare, Sparkles } from "lucide-react";
 import { ThemeLoader } from "@/components/ui/theme-loader";
@@ -39,9 +38,8 @@ type MobileTab = "sources" | "chat" | "studio";
 
 export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
   const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
-  const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
-  const initialSelectionDone = useRef(false);
-  const knownSourceIds = useRef<string[]>([]);
+  const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
+  const selectionWorkspaceRef = useRef<string | null>(null);
 
   const {
     workspace,
@@ -53,80 +51,90 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
   const sources = useMemo(() => sourcesQuery.data || [], [sourcesQuery.data]);
   const isSourcesLoading = sourcesQuery.isLoading;
 
-  const sourceIds = useMemo(() => sources.map((s) => s.id), [sources]);
+  // Only READY sources can be active. Pending/failed sources remain visible so
+  // they can be retried or removed, but they must never become chat/artifact
+  // context because the server would reject them and retrieval has no data.
+  const readySourceIds = useMemo(
+    () => sources.filter((s) => s.status === "READY").map((s) => s.id),
+    [sources],
+  );
+  const readySourceIdSet = useMemo(
+    () => new Set(readySourceIds),
+    [readySourceIds],
+  );
   const storageKey = useMemo(
-    () => selectedSourcesStorageKey(workspaceId),
+    () => selectedSourceStorageKey(workspaceId),
     [workspaceId],
   );
 
-  // The selection used for counts, chat and artifacts is always a subset of
-  // the sources that actually exist in this workspace.
-  const effectiveSelectedIds = useMemo(
-    () => pruneSelectedSourceIds(selectedSourceIds, sourceIds),
-    [selectedSourceIds, sourceIds],
+  // Never expose an id that is not part of the current workspace, even for the
+  // single render between a workspace switch and the restore effect.
+  const scopedActiveSourceId =
+    activeSourceId !== null && readySourceIdSet.has(activeSourceId)
+      ? activeSourceId
+      : null;
+  const activeSource = useMemo(
+    () => sources.find((source) => source.id === scopedActiveSourceId) ?? null,
+    [sources, scopedActiveSourceId],
   );
 
-  const persistSelection = useCallback(
-    (ids: string[]) => {
+  const persistActiveSourceId = useCallback(
+    (sourceId: string | null) => {
       if (typeof window === "undefined") return;
       try {
-        localStorage.setItem(storageKey, JSON.stringify(ids));
+        if (sourceId === null) {
+          localStorage.removeItem(storageKey);
+        } else {
+          localStorage.setItem(storageKey, JSON.stringify(sourceId));
+        }
       } catch {}
     },
     [storageKey],
   );
 
-  const updateAndPersistSelection = useCallback(
-    (updater: (prev: string[]) => string[]) => {
-      setSelectedSourceIds((prev) => {
-        const next = updater(prev);
-        if (next !== prev) persistSelection(next);
-        return next;
-      });
+  const applyActiveSourceId = useCallback(
+    (sourceId: string | null) => {
+      setActiveSourceId(sourceId);
+      persistActiveSourceId(sourceId);
     },
-    [persistSelection],
+    [persistActiveSourceId],
   );
 
-  // A workspace switch starts from a clean selection for that workspace so
-  // IDs from the previous workspace can never be counted or sent to chat.
-  /* eslint-disable react-hooks/set-state-in-effect -- existing workspace-scoped selection reset */
+  // Restore the one persisted id for this workspace, or leave the selection
+  // empty. There is deliberately no "select the first source" fallback.
   useEffect(() => {
-    initialSelectionDone.current = false;
-    knownSourceIds.current = [];
-    setSelectedSourceIds([]);
-  }, [workspaceId]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+    if (sourcesQuery.isLoading) return;
 
-  // Restore once per workspace, pruning IDs for sources that no longer exist.
-  useEffect(() => {
-    if (initialSelectionDone.current || sources.length === 0) return;
-    let saved: string | null = null;
-    if (typeof window !== "undefined") {
-      try {
-        saved = localStorage.getItem(storageKey);
-      } catch {}
+    if (selectionWorkspaceRef.current !== workspaceId) {
+      selectionWorkspaceRef.current = workspaceId;
+      let saved: string | null = null;
+      if (typeof window !== "undefined") {
+        try {
+          saved = localStorage.getItem(storageKey);
+        } catch {}
+      }
+      const next = pruneSelectedSourceId(
+        parsePersistedSourceId(saved),
+        readySourceIds,
+      );
+      setActiveSourceId(next);
+      persistActiveSourceId(next);
+      return;
     }
-    const restored = parsePersistedSelection(saved);
-    const next = pruneSelectedSourceIds(restored ?? sourceIds, sourceIds);
-    knownSourceIds.current = sourceIds;
-    setSelectedSourceIds(next);
-    persistSelection(next);
-    initialSelectionDone.current = true;
-  }, [sources.length, sourceIds, storageKey, persistSelection]);
 
-  // Refresh on source-list changes: drop deleted IDs, include genuinely new
-  // sources, and keep sources the user deselected untouched.
-  useEffect(() => {
-    if (!initialSelectionDone.current) return;
-    const previouslyKnown = knownSourceIds.current;
-    knownSourceIds.current = sourceIds;
-    updateAndPersistSelection((prev) => {
-      const next = includeNewSourceIds(prev, sourceIds, previouslyKnown);
-      return next.length === prev.length && next.every((id, i) => id === prev[i])
-        ? prev
-        : next;
-    });
-  }, [sourceIds, updateAndPersistSelection]);
+    if (activeSourceId !== null && !readySourceIdSet.has(activeSourceId)) {
+      setActiveSourceId(null);
+      persistActiveSourceId(null);
+    }
+  }, [
+    workspaceId,
+    sourcesQuery.isLoading,
+    readySourceIds,
+    readySourceIdSet,
+    activeSourceId,
+    storageKey,
+    persistActiveSourceId,
+  ]);
 
   const uploadPdfMutation = useUploadPdfSource(workspaceId);
   const importWebsiteMutation = useImportWebsiteSource(workspaceId);
@@ -134,24 +142,32 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
   const createSourceMutation = useCreateSource(workspaceId);
   const deleteSourceMutation = useDeleteSource(workspaceId);
 
-  const toggleSourceSelection = (id: string) => {
-    updateAndPersistSelection((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
-  };
+  const selectSource = useCallback(
+    (id: string) => {
+      applyActiveSourceId(id);
+    },
+    [applyActiveSourceId],
+  );
 
-  const selectSources = (ids: string[]) => {
-    updateAndPersistSelection((prev) =>
-      pruneSelectedSourceIds([...prev, ...ids], sourceIds),
-    );
-  };
+  const deselectSource = useCallback(
+    (id: string) => {
+      if (scopedActiveSourceId === id) {
+        applyActiveSourceId(null);
+      }
+    },
+    [applyActiveSourceId, scopedActiveSourceId],
+  );
 
-  const deselectSources = (ids: string[]) => {
-    const removing = new Set(ids);
-    updateAndPersistSelection((prev) =>
-      prev.filter((id) => !removing.has(id)),
-    );
-  };
+  const deleteSource = useCallback(
+    async (id: string) => {
+      await deleteSourceMutation.mutateAsync(id);
+      if (scopedActiveSourceId === id) {
+        applyActiveSourceId(null);
+      }
+    },
+    [applyActiveSourceId, deleteSourceMutation, scopedActiveSourceId],
+  );
+
   const {
     messages,
     isStreaming,
@@ -165,7 +181,7 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
     setCurrentConversationId,
     deleteConversation,
     clearConversation,
-  } = useChat(workspaceId);
+  } = useChat(workspaceId, scopedActiveSourceId);
 
   const {
     artifacts,
@@ -175,7 +191,7 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
     isCreating: isArtifactCreating,
     isRetrying: isArtifactRetrying,
     retryingArtifactId,
-  } = useArtifacts(workspaceId);
+  } = useArtifacts(workspaceId, scopedActiveSourceId);
 
   const mobileTabClass = (tab: MobileTab) =>
     cn(
@@ -215,17 +231,16 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
             <SourcesPanel
               workspaceId={workspaceId}
               sources={sources}
-              selectedSourceIds={effectiveSelectedIds}
-              onToggleSelect={toggleSourceSelection}
-              onSelectAll={selectSources}
-              onDeselectAll={deselectSources}
+              activeSourceId={scopedActiveSourceId}
+              onSelectSource={selectSource}
+              onDeselectSource={deselectSource}
               onUploadPdf={(file, title) => uploadPdfMutation.mutateAsync({ file, title })}
               onImportWebsite={(url, title) => importWebsiteMutation.mutateAsync({ url, title })}
               onImportYoutube={(url, title) => importYoutubeMutation.mutateAsync({ url, title })}
               onCreateTextSource={(title, content) =>
                 createSourceMutation.mutateAsync({ type: "TEXT", title, content })
               }
-              onDeleteSource={(id) => deleteSourceMutation.mutateAsync(id)}
+              onDeleteSource={deleteSource}
               isLoading={isSourcesLoading}
             />
           </ResizablePanel>
@@ -242,7 +257,8 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
               onSendMessage={sendMessage}
               onStopStreaming={stopStreaming}
               onNewChat={startNewChat}
-              selectedSourcesCount={effectiveSelectedIds.length}
+              activeSourceId={scopedActiveSourceId}
+              activeSourceTitle={activeSource?.title ?? null}
               webSearchEnabled={webSearchEnabled}
               onToggleWebSearch={() => setWebSearchEnabled(!webSearchEnabled)}
               conversations={conversations}
@@ -265,18 +281,14 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
           >
             <StudioPanel
               artifacts={artifacts}
-              onCreateArtifact={(type) =>
-                createArtifact({
-                  type,
-                  sourceIds: effectiveSelectedIds,
-                })
-              }
+              activeSourceId={scopedActiveSourceId}
+              activeSourceTitle={activeSource?.title ?? null}
+              onCreateArtifact={(type) => createArtifact({ type })}
               onDeleteArtifact={deleteArtifact}
               onRetryArtifact={retryArtifact}
               isCreating={isArtifactCreating}
               isRetrying={isArtifactRetrying}
               retryingArtifactId={retryingArtifactId}
-              selectedSourcesCount={effectiveSelectedIds.length}
             />
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -290,17 +302,16 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
               <SourcesPanel
                 workspaceId={workspaceId}
                 sources={sources}
-                selectedSourceIds={effectiveSelectedIds}
-                onToggleSelect={toggleSourceSelection}
-                onSelectAll={selectSources}
-                onDeselectAll={deselectSources}
+                activeSourceId={scopedActiveSourceId}
+                onSelectSource={selectSource}
+                onDeselectSource={deselectSource}
                 onUploadPdf={(file, title) => uploadPdfMutation.mutateAsync({ file, title })}
                 onImportWebsite={(url, title) => importWebsiteMutation.mutateAsync({ url, title })}
                 onImportYoutube={(url, title) => importYoutubeMutation.mutateAsync({ url, title })}
                 onCreateTextSource={(title, content) =>
                   createSourceMutation.mutateAsync({ type: "TEXT", title, content })
                 }
-                onDeleteSource={(id) => deleteSourceMutation.mutateAsync(id)}
+                onDeleteSource={deleteSource}
                 isLoading={isSourcesLoading}
               />
             )}
@@ -313,7 +324,9 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
                 onSendMessage={sendMessage}
                 onStopStreaming={stopStreaming}
                 onNewChat={startNewChat}
-                selectedSourcesCount={effectiveSelectedIds.length}
+                activeSourceId={scopedActiveSourceId}
+                activeSourceTitle={activeSource?.title ?? null}
+                onChooseSource={() => setMobileTab("sources")}
                 webSearchEnabled={webSearchEnabled}
                 onToggleWebSearch={() => setWebSearchEnabled(!webSearchEnabled)}
                 conversations={conversations}
@@ -327,18 +340,14 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
             {mobileTab === "studio" && (
               <StudioPanel
                 artifacts={artifacts}
-                onCreateArtifact={(type) =>
-                  createArtifact({
-                    type,
-                    sourceIds: effectiveSelectedIds,
-                  })
-                }
+                activeSourceId={scopedActiveSourceId}
+                activeSourceTitle={activeSource?.title ?? null}
+                onCreateArtifact={(type) => createArtifact({ type })}
                 onDeleteArtifact={deleteArtifact}
                 onRetryArtifact={retryArtifact}
                 isCreating={isArtifactCreating}
                 isRetrying={isArtifactRetrying}
                 retryingArtifactId={retryingArtifactId}
-                selectedSourcesCount={effectiveSelectedIds.length}
               />
             )}
           </div>

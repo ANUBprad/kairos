@@ -16,7 +16,7 @@ describe("chat prompt enhancement", () => {
     it("preserves intent and forbids invented facts", () => {
         const { system, prompt } = buildEnhancePromptInstructions(
             "  tell me what this says  ",
-            3,
+            "Marks card",
         );
         assert.match(
             system,
@@ -24,12 +24,13 @@ describe("chat prompt enhancement", () => {
         );
         assert.match(system, /Preserve that intent, language, scope, and any requested format/);
         assert.match(system, /Do not answer the query, add new facts, assumptions, sources, requirements, or conclusions/);
-        assert.match(system, /3 notebook source\(s\) are selected/);
+        assert.match(system, /Exactly one notebook source is active/);
+        assert.match(system, /the selected source/);
         assert.match(prompt, /tell me what this says/);
 
         const noSources = buildEnhancePromptInstructions("compare A and B");
-        assert.match(noSources.system, /No notebook sources are selected/);
-        assert.doesNotMatch(noSources.system, /3 notebook source/);
+        assert.match(noSources.system, /No notebook source is selected/);
+        assert.doesNotMatch(noSources.system, /Exactly one notebook source/);
     });
 
     it("normalizes wrappers without changing the query substance", () => {
@@ -57,7 +58,7 @@ describe("chat prompt enhancement", () => {
 
     it("uses the active chat model and does not charge credits", () => {
         assert.match(source, /generateText\(\{/);
-        assert.match(source, /model: getChatModel\(\)/);
+        assert.match(source, /model: getChatModel\(FAST_CHAT_MODEL\)/);
         assert.doesNotMatch(source, /gemini-3\.|gpt-4/);
         assert.doesNotMatch(source, /deductCredits|CREDIT_COSTS/);
     });

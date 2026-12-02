@@ -14,6 +14,7 @@ import {
     conversationIdParamSchema,
     createConversationSchema,
     enhancePromptSchema,
+    sourceScopeQuerySchema,
 } from "../validators/chat.validator.js";
 import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
 
@@ -25,9 +26,11 @@ import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
  */
 export async function listConversations(req: Request, res: Response) {
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const { sourceId } = sourceScopeQuerySchema.parse(req.query);
     const conversations = await listConversationsForWorkspace(
         workspaceId,
         req.session.user.id,
+        sourceId,
     );
     res.json(conversations);
 }
@@ -44,6 +47,7 @@ export async function createConversation(req: Request, res: Response) {
     const conversation = await createConversationForWorkspace(
         workspaceId,
         req.session.user.id,
+        input.sourceId,
         input.title,
     );
     res.status(201).json(conversation);
@@ -58,10 +62,12 @@ export async function createConversation(req: Request, res: Response) {
 export async function listConversationMessages(req: Request, res: Response) {
     const { workspaceId, conversationId } =
         conversationIdParamSchema.parse(req.params);
+    const { sourceId } = sourceScopeQuerySchema.parse(req.query);
     const messages = await getConversationMessagesForWorkspace(
         workspaceId,
         conversationId,
         req.session.user.id,
+        sourceId,
     );
     res.json(messages);
 }
@@ -111,7 +117,7 @@ export async function enhancePrompt(req: Request, res: Response) {
         workspaceId,
         req.session.user.id,
         body.prompt,
-        body.sourcesCount,
+        body.sourceId,
     );
 
     res.json(result);
@@ -123,8 +129,8 @@ export async function streamChat(req: Request, res: Response) {
 
     await streamWorkspaceChat(res, workspaceId, req.session.user.id, {
         conversationId: body.conversationId,
+        sourceId: body.sourceId,
         messages: body.messages as unknown as UIMessage[],
-        model: body.model,
         webSearch: body.webSearch,
         requestKey: body.requestKey,
     });

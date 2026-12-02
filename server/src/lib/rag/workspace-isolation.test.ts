@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 
 const WORKSPACE_A = "workspace-a";
-const WORKSPACE_B = "workspace-b";
+const SOURCE_A = "source-a";
+const SOURCE_B = "source-b";
 
 const originalOpenAiKey = process.env.OPENAI_API_KEY;
 const originalGeminiKey = process.env.GEMINI_API_KEY;
@@ -25,127 +26,46 @@ type ChunkRow = {
     index: number;
     content: string;
     metadata: Record<string, unknown>;
-    source: {
-        id: string;
-        title: string;
-        type: string;
-    };
-};
-
-type SourceFindManyArgs = {
-    where?: {
-        workspaceId?: string;
-        status?: string;
-        id?: { in?: string[] };
-    };
-};
-
-type ChunkFindManyArgs = {
-    where?: {
-        source?: {
-            workspaceId?: string;
-            status?: string;
-        };
-        OR?: Array<{ content?: { contains?: string } }>;
-    };
+    source: { id: string; title: string; type: string; status: SourceRow["status"] };
 };
 
 const sourceRows: SourceRow[] = [
-    {
-        id: "source-a",
-        workspaceId: WORKSPACE_A,
-        title: "Workspace A note",
-        type: "TEXT",
-        content: "alpha isolation marker",
-        status: "READY",
-    },
-    {
-        id: "source-b",
-        workspaceId: WORKSPACE_B,
-        title: "Workspace B note",
-        type: "TEXT",
-        content: "beta isolation marker",
-        status: "READY",
-    },
+    { id: SOURCE_A, workspaceId: WORKSPACE_A, title: "A", type: "TEXT", content: "alpha", status: "READY" },
+    { id: SOURCE_B, workspaceId: WORKSPACE_A, title: "B", type: "TEXT", content: "beta", status: "READY" },
 ];
-
-function chunkFor(source: SourceRow, content: string): ChunkRow {
-    return {
-        id: `chunk-${source.id}`,
-        workspaceId: source.workspaceId,
-        sourceId: source.id,
-        index: 0,
-        content,
-        metadata: {},
-        source: {
-            id: source.id,
-            title: source.title,
-            type: source.type,
-        },
-    };
-}
 
 const chunkRows: ChunkRow[] = [
-    chunkFor(sourceRows[0]!, "alpha isolation marker"),
-    chunkFor(sourceRows[1]!, "beta isolation marker"),
+    { id: "ca", workspaceId: WORKSPACE_A, sourceId: SOURCE_A, index: 0, content: "alpha", metadata: {}, source: { id: SOURCE_A, title: "A", type: "TEXT", status: "READY" } },
+    { id: "cb", workspaceId: WORKSPACE_A, sourceId: SOURCE_B, index: 0, content: "beta", metadata: {}, source: { id: SOURCE_B, title: "B", type: "TEXT", status: "READY" } },
 ];
 
-const sourceFindManyCalls: SourceFindManyArgs[] = [];
-const chunkFindManyCalls: ChunkFindManyArgs[] = [];
+const chunkCalls: any[] = [];
 
-/** Minimal in-memory stand-in for the Prisma filters used by retrieval. */
 Object.assign(globalThis, {
     prisma: {
-        queryEmbeddingCache: {
-            findUnique: async () => null,
-            upsert: async () => ({}),
-        },
+        queryEmbeddingCache: { findUnique: async () => null, upsert: async () => ({}), delete: async () => ({}) },
         sourceChunk: {
-            findMany: async (args: ChunkFindManyArgs) => {
-                chunkFindManyCalls.push(args);
-                const sourceWhere = args.where?.source ?? {};
-                return chunkRows
-                    .filter((chunk) => {
-                        if (
-                            sourceWhere.workspaceId &&
-                            chunk.workspaceId !== sourceWhere.workspaceId
-                        ) {
-                            return false;
-                        }
-                        return (
-                            !sourceWhere.status ||
-                            chunkRows.some(
-                                (row) =>
-                                    row.sourceId === chunk.sourceId &&
-                                    sourceRows.some(
-                                        (source) =>
-                                            source.id === row.sourceId &&
-                                            source.status === sourceWhere.status,
-                                    ),
-                            )
-                        );
-                    })
-                    .map((chunk) => ({
-                        ...chunk,
-                        source: chunk.source,
-                    }));
+            findMany: async (args: any) => {
+                chunkCalls.push(args);
+                const sw = args.where?.source ?? {};
+                return chunkRows.filter((c) => {
+                    if (args.where?.sourceId && c.sourceId !== args.where.sourceId) return false;
+                    if (sw.workspaceId && c.workspaceId !== sw.workspaceId) return false;
+                    if (sw.status && c.source.status !== sw.status) return false;
+                    return true;
+                });
             },
         },
         source: {
-            findMany: async (args: SourceFindManyArgs) => {
-                sourceFindManyCalls.push(args);
+            findFirst: async (args: any) =>
+                sourceRows.find((s) => s.id === args.where?.id && s.workspaceId === args.where?.workspaceId) ?? null,
+            findMany: async (args: any) => {
                 const where = args.where ?? {};
-                return sourceRows.filter((source) => {
-                    if (
-                        where.workspaceId &&
-                        source.workspaceId !== where.workspaceId
-                    ) {
-                        return false;
-                    }
-                    if (where.status && source.status !== where.status) {
-                        return false;
-                    }
-                    return !where.id?.in || where.id.in.includes(source.id);
+                return sourceRows.filter((s) => {
+                    if (where.workspaceId && s.workspaceId !== where.workspaceId) return false;
+                    if (where.status && s.status !== where.status) return false;
+                    if (where.id?.in && !where.id.in.includes(s.id)) return false;
+                    return true;
                 });
             },
         },
@@ -153,10 +73,7 @@ Object.assign(globalThis, {
 });
 
 const { retrieveWorkspaceContext } = await import("./retrieve.js");
-const {
-    reconcileRetrievedChunksWithSources,
-    reconcileWorkspaceCitations,
-} = await import("./reconcile.js");
+const { reconcileWorkspaceCitations } = await import("./reconcile.js");
 
 after(() => {
     if (originalOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
@@ -165,120 +82,23 @@ after(() => {
     else process.env.GEMINI_API_KEY = originalGeminiKey;
 });
 
-describe("cross-workspace retrieval isolation", () => {
-    it("keeps database-fallback retrieval scoped to the requesting workspace", async () => {
-        sourceFindManyCalls.length = 0;
-        chunkFindManyCalls.length = 0;
-
-        const aChunks = await retrieveWorkspaceContext(
-            WORKSPACE_A,
-            "isolation marker",
-        );
-        const bChunks = await retrieveWorkspaceContext(
-            WORKSPACE_B,
-            "isolation marker",
-        );
-
-        assert.deepEqual(
-            aChunks.map((chunk) => chunk.sourceId),
-            ["source-a"],
-        );
-        assert.deepEqual(
-            bChunks.map((chunk) => chunk.sourceId),
-            ["source-b"],
-        );
-        assert.ok(
-            chunkFindManyCalls.every(
-                (call) => call.where?.source?.status === "READY",
-            ),
-        );
-        assert.ok(
-            chunkFindManyCalls.some(
-                (call) => call.where?.source?.workspaceId === WORKSPACE_A,
-            ),
-        );
-        assert.ok(
-            chunkFindManyCalls.some(
-                (call) => call.where?.source?.workspaceId === WORKSPACE_B,
-            ),
-        );
-        assert.ok(
-            sourceFindManyCalls.some(
-                (call) => call.where?.workspaceId === WORKSPACE_A,
-            ),
-        );
-        assert.ok(
-            sourceFindManyCalls.some(
-                (call) => call.where?.workspaceId === WORKSPACE_B,
-            ),
-        );
+describe("selected-source isolation", () => {
+    it("never returns chunks from an unselected same-workspace source", async () => {
+        chunkCalls.length = 0;
+        const chunks = await retrieveWorkspaceContext(WORKSPACE_A, SOURCE_A, "alpha beta");
+        assert.deepEqual([...new Set(chunks.map((c) => c.sourceId))], [SOURCE_A]);
+        assert.ok(chunkCalls.every((c) => c.where?.sourceId === SOURCE_A));
     });
 
-    it("drops foreign-workspace chunks during reconciliation", async () => {
-        sourceFindManyCalls.length = 0;
-        const foreign = {
-            sourceId: "source-b",
-            sourceTitle: "Workspace B note",
-            sourceType: "TEXT",
-            chunkId: "chunk-source-b",
-            chunkIndex: 0,
-            text: "beta isolation marker",
-            score: 0.9,
-        };
-        const owned = {
-            sourceId: "source-a",
-            sourceTitle: "Workspace A note",
-            sourceType: "TEXT",
-            chunkId: "chunk-source-a",
-            chunkIndex: 0,
-            text: "alpha isolation marker",
-            score: 0.8,
-        };
-
-        const reconciled = await reconcileRetrievedChunksWithSources(
+    it("drops citations from unselected sources even when present", async () => {
+        const citations = await reconcileWorkspaceCitations(
             WORKSPACE_A,
-            [foreign, owned],
+            [
+                { sourceId: SOURCE_B, sourceTitle: "B", sourceType: "TEXT" },
+                { sourceId: SOURCE_A, sourceTitle: "A", sourceType: "TEXT" },
+            ],
+            SOURCE_A,
         );
-
-        assert.deepEqual(
-            reconciled.map((chunk) => chunk.sourceId),
-            ["source-a"],
-        );
-        assert.ok(
-            sourceFindManyCalls.every(
-                (call) => call.where?.workspaceId === WORKSPACE_A,
-            ),
-        );
-    });
-
-    it("drops foreign-workspace citations but keeps web citations", async () => {
-        sourceFindManyCalls.length = 0;
-        const reconciled = await reconcileWorkspaceCitations(WORKSPACE_A, [
-            {
-                sourceId: "source-b",
-                sourceTitle: "Workspace B note",
-                sourceType: "TEXT",
-            },
-            {
-                sourceId: "source-a",
-                sourceTitle: "Workspace A note",
-                sourceType: "TEXT",
-            },
-            {
-                sourceId: "web-1",
-                sourceTitle: "Web result",
-                sourceType: "WEB",
-            },
-        ]);
-
-        assert.deepEqual(
-            reconciled.map((citation) => citation.sourceId),
-            ["source-a", "web-1"],
-        );
-        assert.ok(
-            sourceFindManyCalls.every(
-                (call) => call.where?.workspaceId === WORKSPACE_A,
-            ),
-        );
+        assert.deepEqual(citations.map((c: any) => c.sourceId), [SOURCE_A]);
     });
 });

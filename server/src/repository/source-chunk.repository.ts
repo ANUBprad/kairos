@@ -80,15 +80,21 @@ export function findChunksBySourceId(sourceId: string, take?: number) {
 }
 
 /**
- * Fetches recent text chunks across all READY sources in a workspace.
+ * Fetches recent text chunks from exactly one READY source in a workspace.
  *
  * @param workspaceId - Workspace identifier
+ * @param sourceId - The only source whose chunks may be returned
  * @param limit - Maximum number of chunks to return (defaults to 10)
  * @returns Promise resolving to chunk records with joined source metadata
  */
-export function findChunksByWorkspaceId(workspaceId: string, limit = 10) {
+export function findChunksByWorkspaceId(
+    workspaceId: string,
+    sourceId: string,
+    limit = 10,
+) {
     return prisma.sourceChunk.findMany({
         where: {
+            sourceId,
             source: {
                 workspaceId,
                 status: "READY",
@@ -110,15 +116,22 @@ export function findChunksByWorkspaceId(workspaceId: string, limit = 10) {
 }
 
 /**
- * Searches chunks across all sources in a workspace by performing case-insensitive term matching in Postgres.
- * Used as fallback RAG retrieval when Pinecone vector search is unavailable.
+ * Searches chunks in exactly one READY source by performing case-insensitive
+ * term matching in Postgres. Used as scoped fallback RAG retrieval when
+ * Pinecone vector search is unavailable.
  *
  * @param workspaceId - Workspace identifier
+ * @param sourceId - The only source whose chunks may be returned
  * @param queryTerms - Array of keywords extracted from user prompt
  * @param limit - Maximum number of chunks to return (defaults to 6)
  * @returns Promise resolving to matched chunk records with parent source metadata
  */
-export function searchChunksByWorkspace(workspaceId: string, queryTerms: string[], limit = 6) {
+export function searchChunksByWorkspace(
+    workspaceId: string,
+    sourceId: string,
+    queryTerms: string[],
+    limit = 6,
+) {
     const filters = queryTerms
         .filter((term) => term.length >= 2)
         .map((term) => ({
@@ -130,6 +143,7 @@ export function searchChunksByWorkspace(workspaceId: string, queryTerms: string[
 
     return prisma.sourceChunk.findMany({
         where: {
+            sourceId,
             source: {
                 workspaceId,
                 status: "READY" as const,
