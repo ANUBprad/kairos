@@ -11,6 +11,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "eval:rag": "tsx evals/run-rag-eval.ts",
+    "eval:live-chat": "tsx evals/live-chat-e2e.ts",
     "reindex:pinecone": "tsx scripts/reindex-pinecone.ts",
     "verify:pinecone": "tsx scripts/reindex-pinecone.ts --verify",
     "typecheck": "prisma generate && tsc --noEmit",
