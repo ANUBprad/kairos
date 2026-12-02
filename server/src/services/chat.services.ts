@@ -47,6 +47,7 @@ import {
     deleteMessageRecord,
     deleteMessagesByConversationId,
     findMessagesByConversationId,
+    findMessageByRequestKey,
 } from "../repository/message.repository.js";
 
 import {
@@ -80,6 +81,9 @@ export interface ChatFailureCompensationInput {
     messageId: string;
     userId: string;
     reason: string;
+    /** Overrides for the attempt being compensated; defaults to the first. */
+    chargeIdempotencyKey?: string;
+    refundIdempotencyKey?: string;
     refund?: (input: RefundChargeInput) => Promise<boolean>;
     deleteMessage?: (messageId: string) => Promise<void>;
 }
@@ -96,8 +100,10 @@ export async function compensateChatFailure(
     const deleteMessage = input.deleteMessage ?? deleteMessageRecord;
 
     await refund({
-        chargeIdempotencyKey: `chat-charge:${input.messageId}`,
-        refundIdempotencyKey: `chat-refund:${input.messageId}`,
+        chargeIdempotencyKey:
+            input.chargeIdempotencyKey ?? `chat-charge:${input.messageId}`,
+        refundIdempotencyKey:
+            input.refundIdempotencyKey ?? `chat-refund:${input.messageId}`,
         expectedUserId: input.userId,
         reason: input.reason,
     });
@@ -348,12 +354,33 @@ export async function streamWorkspaceChat(
     const reasoning = await resolveReasoningMode(userText);
     const chatModel = resolveReasoningModelId(reasoning.mode);
 
-    const conversation = await resolveConversation(
-        workspaceId,
-        input.conversationId,
-        userText,
-        source.id,
-    );
+    // A retry may arrive without the conversation id (for example after the
+    // first stream failed before the client learned it). Resolve the winning
+    // conversation from the request key before creating a new empty one, so
+    // the retried prompt is grounded in the same message history.
+    const retriedMessage = input.requestKey
+        ? await findMessageByRequestKey(input.requestKey)
+        : null;
+    const resolvedConversation = retriedMessage
+        ? await findConversationByIdAndWorkspaceId(
+              retriedMessage.conversationId,
+              workspaceId,
+          )
+        : await resolveConversation(
+              workspaceId,
+              input.conversationId,
+              userText,
+              source.id,
+          );
+    if (!resolvedConversation) {
+        throw new NotFoundError("Conversation not found");
+    }
+    let conversation = resolvedConversation;
+    if (retriedMessage && conversation.sourceId !== source.id) {
+        throw new ValidationError(
+            "This request key belongs to a different source conversation.",
+        );
+    }
 
     // Authoritative quota check + user-message persistence in one transaction.
     // The per-user advisory lock serializes concurrent requests, and a request
@@ -369,10 +396,33 @@ export async function streamWorkspaceChat(
             }),
         );
 
-    // The charge idempotency key is derived from the message id, so a retried
-    // request that reused this message cannot debit credits a second time.
+    // A concurrent request with the same key may have won between the lookup
+    // above and the reservation. Follow the message to its real conversation
+    // rather than continuing with an empty conversation created for this retry.
+    if (userMessage.conversationId !== conversation.id) {
+        const winningConversation = await findConversationByIdAndWorkspaceId(
+            userMessage.conversationId,
+            workspaceId,
+        );
+        if (!winningConversation || winningConversation.sourceId !== source.id) {
+            throw new ValidationError(
+                "This request key belongs to a different source conversation.",
+            );
+        }
+        logger.warn("chat_retry_rebound_to_winning_conversation", {
+            workspaceId,
+            attemptedConversationId: conversation.id,
+            winningConversationId: winningConversation.id,
+        });
+        conversation = winningConversation;
+    }
+
+    // The charge key is per attempt: a retry that reuses this message after a
+    // refunded failure starts a new attempt instead of silently skipping the
+    // debit, while an in-flight retry reuses the active charge.
+    let chatCharge: Awaited<ReturnType<typeof chargeForChatMessage>>;
     try {
-        await chargeForChatMessage(userId, userMessage.id);
+        chatCharge = await chargeForChatMessage(userId, userMessage.id);
     } catch (error) {
         await deleteMessageRecord(userMessage.id).catch((cleanupError) => {
             logger.error("Failed to clean up uncharged chat message", {
@@ -386,8 +436,8 @@ export async function streamWorkspaceChat(
     const refundChatCharge = async (reason: string) => {
         try {
             await refundCreditCharge({
-                chargeIdempotencyKey: `chat-charge:${userMessage.id}`,
-                refundIdempotencyKey: `chat-refund:${userMessage.id}`,
+                chargeIdempotencyKey: chatCharge.chargeIdempotencyKey,
+                refundIdempotencyKey: chatCharge.refundIdempotencyKey,
                 expectedUserId: userId,
                 reason,
             });
@@ -402,9 +452,26 @@ export async function streamWorkspaceChat(
     // Once an assistant message exists the charge is earned; later housekeeping
     // failures must never trigger a refund.
     let assistantPersisted = false;
+    // A provider stream can close cleanly without a terminal finish event. The
+    // partial text must not be treated as a complete, billable answer.
+    let streamFailed = false;
     // `onError` cannot be async in this AI SDK version; keep its promise so the
     // refund is guaranteed to complete before this function returns.
     let streamErrorRefund: Promise<void> | null = null;
+
+    // A browser that navigates away mid-answer must stop provider work, refund
+    // the message, and never persist the partial answer. Without this the SDK
+    // keeps consuming tokens into a closed socket and can save a message the
+    // user never saw.
+    let clientDisconnected = false;
+    const streamAbort = new AbortController();
+    const onClientClose = () => {
+        if (res.writableEnded || clientDisconnected) return;
+        clientDisconnected = true;
+        streamAbort.abort(new Error("client disconnected"));
+        streamErrorRefund = refundChatCharge("client disconnected");
+    };
+    res.once("close", onClientClose);
 
     try {
         const requestMetrics = createRequestMetrics();
@@ -528,6 +595,7 @@ export async function streamWorkspaceChat(
                     messageId: userMessage.id,
                     err: error,
                 });
+                streamFailed = true;
                 streamErrorRefund = refundChatCharge("generation error");
                 return "The assistant could not complete this response.";
             },
@@ -568,6 +636,7 @@ export async function streamWorkspaceChat(
                     messages: await convertToModelMessages(contextMessages),
                     tools,
                     stopWhen: webSearchEnabled ? isStepCount(3) : undefined,
+                    abortSignal: streamAbort.signal,
                     onFinish: ({ usage }) => {
                         requestMetrics.setLlmUsage({
                             promptTokens: usage?.inputTokens,
@@ -580,11 +649,68 @@ export async function streamWorkspaceChat(
                     },
                 });
 
-                writer.merge(toUIMessageStream({ stream: result.stream }));
+                const uiStream = toUIMessageStream({
+                    stream: result.stream,
+                    onError: (error) => {
+                        logger.error("Chat provider stream failed", {
+                            workspaceId,
+                            conversationId: conversation.id,
+                            messageId: userMessage.id,
+                            err: error,
+                        });
+                        return "The assistant could not complete this response.";
+                    },
+                });
+
+                // The model SDK retains partial output when a provider stream
+                // closes without a terminal event. Treat that (and explicit
+                // error finishes) as a failed answer so nothing is persisted or
+                // billed, and surface an error instead of a normal finish.
+                writer.merge(
+                    uiStream.pipeThrough(
+                        new TransformStream({
+                            transform(chunk, controller) {
+                                if (chunk.type === "error") {
+                                    streamFailed = true;
+                                    controller.enqueue(chunk);
+                                    return;
+                                }
+                                // Only a natural "stop" is a complete answer.
+                                // Truncation ("length"), provider errors,
+                                // content filtering and unrecognized/absent
+                                // finish reasons all leave partial text that must
+                                // never be persisted or billed as an answer.
+                                if (
+                                    chunk.type === "finish" &&
+                                    chunk.finishReason !== "stop"
+                                ) {
+                                    streamFailed = true;
+                                    controller.enqueue({
+                                        type: "error",
+                                        errorText:
+                                            "The assistant could not complete this response.",
+                                    });
+                                    return;
+                                }
+                                controller.enqueue(chunk);
+                            },
+                        }),
+                    ),
+                );
             },
-            onFinish: async ({ responseMessage, isAborted }) => {
+            onFinish: async ({ responseMessage, isAborted, finishReason }) => {
+                if (clientDisconnected) {
+                    await refundChatCharge("client disconnected");
+                    return;
+                }
+
                 if (isAborted) {
                     await refundChatCharge("stream aborted");
+                    return;
+                }
+
+                if (streamFailed || finishReason !== "stop") {
+                    await refundChatCharge("incomplete model stream");
                     return;
                 }
 
@@ -736,19 +862,29 @@ export async function streamWorkspaceChat(
                 "Access-Control-Expose-Headers": "X-Conversation-Id, x-conversation-id",
             },
         });
+        res.off("close", onClientClose);
 
         if (streamErrorRefund) {
             await streamErrorRefund;
         }
     } catch (error) {
+        res.off("close", onClientClose);
         // Retrieval, prompt construction, stream creation or piping failed
         // before an assistant message could be persisted: undo the charge.
         if (!assistantPersisted) {
-            await compensateChatFailure({
-                messageId: userMessage.id,
-                userId,
-                reason: "chat request failed before completion",
-            });
+            if (clientDisconnected) {
+                // The user message is intentionally kept so a retry with the
+                // same request key stays idempotent; only the charge is undone.
+                await refundChatCharge("client disconnected");
+            } else {
+                await compensateChatFailure({
+                    messageId: userMessage.id,
+                    userId,
+                    reason: "chat request failed before completion",
+                    chargeIdempotencyKey: chatCharge.chargeIdempotencyKey,
+                    refundIdempotencyKey: chatCharge.refundIdempotencyKey,
+                });
+            }
         }
         throw error;
     }

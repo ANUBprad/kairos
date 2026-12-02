@@ -320,6 +320,72 @@ describe("round 3 reliability (integration)", () => {
         }
     });
 
+    it("charges a retried chat message again only after the prior attempt was refunded", async () => {
+        const usage = await import("../services/usage.services.js");
+        const credits = await import("../services/credit.services.js");
+        const fixture = await createFixture();
+        const messageId = `msg-${randomUUID()}`;
+        const total = async () =>
+            (await credits.getCreditSnapshot(fixture.userId)).credits;
+
+        try {
+            const baseline = await total();
+
+            const first = await usage.chargeForChatMessage(fixture.userId, messageId);
+            assert.equal(first.attempt, 1);
+            assert.equal(first.chargeIdempotencyKey, `chat-charge:${messageId}`);
+            assert.equal(await total(), baseline - 1);
+
+            // A concurrent/in-flight retry reuses the active charge.
+            const concurrent = await Promise.all([
+                usage.chargeForChatMessage(fixture.userId, messageId),
+                usage.chargeForChatMessage(fixture.userId, messageId),
+            ]);
+            assert.deepEqual(
+                concurrent.map((attempt) => attempt.attempt),
+                [1, 1],
+            );
+            assert.equal(await total(), baseline - 1);
+
+            // Refunding the failed attempt makes the retry billable again.
+            assert.equal(
+                await credits.refundCreditCharge({
+                    chargeIdempotencyKey: first.chargeIdempotencyKey,
+                    refundIdempotencyKey: first.refundIdempotencyKey,
+                    expectedUserId: fixture.userId,
+                    reason: "provider failed",
+                }),
+                true,
+            );
+            assert.equal(await total(), baseline);
+
+            const retry = await usage.chargeForChatMessage(fixture.userId, messageId);
+            assert.equal(retry.attempt, 2);
+            assert.equal(retry.chargeIdempotencyKey, `chat-charge:${messageId}:2`);
+            assert.equal(retry.refundIdempotencyKey, `chat-refund:${messageId}:2`);
+            assert.equal(await total(), baseline - 1);
+
+            // A repeated retry of the now-active second attempt is idempotent.
+            const repeated = await usage.chargeForChatMessage(fixture.userId, messageId);
+            assert.equal(repeated.attempt, 2);
+            assert.equal(await total(), baseline - 1);
+
+            assert.equal(
+                await credits.refundCreditCharge({
+                    chargeIdempotencyKey: retry.chargeIdempotencyKey,
+                    refundIdempotencyKey: retry.refundIdempotencyKey,
+                    expectedUserId: fixture.userId,
+                    reason: "provider failed again",
+                }),
+                true,
+            );
+            assert.equal(await total(), baseline);
+        } finally {
+            await db.creditTransaction.deleteMany({ where: { userId: fixture.userId } });
+            await removeFixture(fixture);
+        }
+    });
+
     it("rejects stale lease completion but allows renewal by the live holder", async () => {
         const repo = await import("../repository/artifact.repository.js");
         const fixture = await createFixture();

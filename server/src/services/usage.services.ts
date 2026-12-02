@@ -12,8 +12,10 @@ import {
     deductCredits,
     getCreditHistory,
     getCreditSnapshot,
+    resolveChatChargeAttempt,
 } from "./credit.services.js";
-import type { CreditSnapshot } from "./credit.services.js";
+import type { ChatChargeAttempt, CreditSnapshot } from "./credit.services.js";
+import prisma from "../lib/db.js";
 import { isDeveloperInReader, isDeveloperUser } from "../lib/developer.js";
 import { ForbiddenError } from "../types/app-error.js";
 import type { PlanType, Prisma } from "../generated/prisma/client.js";
@@ -567,14 +569,23 @@ export async function reserveChatMessageInTransaction(
     });
 }
 
-/** Charges a chat message exactly once after the user message is persisted. */
-export async function chargeForChatMessage(userId: string, messageId: string) {
-    return deductCredits({
+/**
+ * Charges a chat message once per attempt. A client retry reuses the same user
+ * message id, so the attempt is resolved from the ledger: an active charge is
+ * reused (no double debit), while a retry after a refund debits a new attempt.
+ */
+export async function chargeForChatMessage(
+    userId: string,
+    messageId: string,
+): Promise<ChatChargeAttempt> {
+    const attempt = await resolveChatChargeAttempt(prisma, messageId);
+    await deductCredits({
         userId,
         amount: CREDIT_COSTS.CHAT_MESSAGE,
         type: "CHAT_MESSAGE",
         description: "Sent a chat message",
-        metadata: { messageId },
-        idempotencyKey: `chat-charge:${messageId}`,
+        metadata: { messageId, attempt: attempt.attempt },
+        idempotencyKey: attempt.chargeIdempotencyKey,
     });
+    return attempt;
 }

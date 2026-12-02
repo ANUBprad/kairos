@@ -69,6 +69,87 @@ export interface RefundChargeInput {
   reason: string;
 }
 
+/**
+ * Keys for one logical attempt at charging a chat message.
+ *
+ * A chat message id is reused when the client retries the same request key, so
+ * a single `chat-charge:<id>` key would make every retry free once the first
+ * attempt was refunded. Each retry after a refund therefore gets its own
+ * attempt number (`chat-charge:<id>:2`, ...). The first attempt keeps the
+ * historical unsuffixed key so existing ledger rows still resolve.
+ */
+export interface ChatChargeAttempt {
+  attempt: number;
+  chargeIdempotencyKey: string;
+  refundIdempotencyKey: string;
+}
+
+const CHAT_CHARGE_PREFIX = "chat-charge:";
+const CHAT_REFUND_PREFIX = "chat-refund:";
+
+type ChatChargeReader = Pick<Prisma.TransactionClient, "creditTransaction">;
+
+function attemptFromKey(key: string, base: string): number | null {
+  if (key === base) return 1;
+  const prefix = `${base}:`;
+  if (!key.startsWith(prefix)) return null;
+  const suffix = key.slice(prefix.length);
+  // Only positive integers are attempt suffixes; ignore malformed keys rather
+  // than treating them as another attempt.
+  if (!/^[1-9]\d*$/.test(suffix)) return null;
+  return Number(suffix);
+}
+
+/** Builds the deterministic charge/refund keys for one attempt. */
+export function buildChatChargeKeys(
+  messageId: string,
+  attempt: number,
+): ChatChargeAttempt {
+  const safeAttempt = Number.isInteger(attempt) && attempt > 0 ? attempt : 1;
+  const suffix = safeAttempt === 1 ? "" : `:${safeAttempt}`;
+  return {
+    attempt: safeAttempt,
+    chargeIdempotencyKey: `${CHAT_CHARGE_PREFIX}${messageId}${suffix}`,
+    refundIdempotencyKey: `${CHAT_REFUND_PREFIX}${messageId}${suffix}`,
+  };
+}
+
+/**
+ * Picks the attempt a chat message should be charged under.
+ *
+ * - No prior charge: first attempt.
+ * - Latest charge is still active (not refunded): reuse it, so a concurrent or
+ *   in-flight retry cannot debit twice.
+ * - Latest charge was refunded: start the next attempt and charge again.
+ */
+export async function resolveChatChargeAttempt(
+  reader: ChatChargeReader,
+  messageId: string,
+): Promise<ChatChargeAttempt> {
+  const chargeBase = `${CHAT_CHARGE_PREFIX}${messageId}`;
+  const charges = await reader.creditTransaction.findMany({
+    where: { idempotencyKey: { startsWith: chargeBase } },
+    select: { idempotencyKey: true },
+  });
+
+  let latestAttempt = 0;
+  for (const charge of charges) {
+    if (!charge.idempotencyKey) continue;
+    const attempt = attemptFromKey(charge.idempotencyKey, chargeBase);
+    if (attempt !== null && attempt > latestAttempt) latestAttempt = attempt;
+  }
+  if (latestAttempt === 0) return buildChatChargeKeys(messageId, 1);
+
+  const latest = buildChatChargeKeys(messageId, latestAttempt);
+  const existingRefund = await reader.creditTransaction.findUnique({
+    where: { idempotencyKey: latest.refundIdempotencyKey },
+    select: { id: true },
+  });
+  return existingRefund
+    ? buildChatChargeKeys(messageId, latestAttempt + 1)
+    : latest;
+}
+
 type CreditReader = Pick<Prisma.TransactionClient, "creditTransaction" | "user">;
 
 type StoredUserCredits = {

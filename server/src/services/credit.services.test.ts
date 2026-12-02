@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import type { Prisma } from "../generated/prisma/client.js";
 import {
+    buildChatChargeKeys,
     getUtcCreditWindowStart,
     refundChargeInTransaction,
+    resolveChatChargeAttempt,
 } from "./credit.services.js";
 
 type ChargeRow = {
@@ -341,5 +343,96 @@ describe("credit refund linkage", () => {
             if (original === undefined) delete process.env.DEVELOPER_EMAILS;
             else process.env.DEVELOPER_EMAILS = original;
         }
+    });
+});
+
+function chatLedgerReader(keys: string[]) {
+    return {
+        creditTransaction: {
+            findMany: async ({
+                where,
+            }: {
+                where: { idempotencyKey: { startsWith: string } };
+            }) =>
+                keys
+                    .filter((key) => key.startsWith(where.idempotencyKey.startsWith))
+                    .map((idempotencyKey) => ({ idempotencyKey })),
+            findUnique: async ({
+                where,
+            }: {
+                where: { idempotencyKey: string };
+            }) =>
+                keys.includes(where.idempotencyKey)
+                    ? { id: where.idempotencyKey }
+                    : null,
+        },
+    } as unknown as Parameters<typeof resolveChatChargeAttempt>[0];
+}
+
+describe("chat charge attempts", () => {
+    it("starts with the historical unsuffixed key", async () => {
+        const attempt = await resolveChatChargeAttempt(chatLedgerReader([]), "m1");
+        assert.equal(attempt.attempt, 1);
+        assert.equal(attempt.chargeIdempotencyKey, "chat-charge:m1");
+        assert.equal(attempt.refundIdempotencyKey, "chat-refund:m1");
+    });
+
+    it("reuses an active charge for concurrent or in-flight retries", async () => {
+        const attempt = await resolveChatChargeAttempt(
+            chatLedgerReader(["chat-charge:m1"]),
+            "m1",
+        );
+        assert.equal(attempt.attempt, 1);
+        assert.equal(attempt.chargeIdempotencyKey, "chat-charge:m1");
+    });
+
+    it("charges a new attempt after the previous one was refunded", async () => {
+        const attempt = await resolveChatChargeAttempt(
+            chatLedgerReader(["chat-charge:m1", "chat-refund:m1"]),
+            "m1",
+        );
+        assert.equal(attempt.attempt, 2);
+        assert.equal(attempt.chargeIdempotencyKey, "chat-charge:m1:2");
+        assert.equal(attempt.refundIdempotencyKey, "chat-refund:m1:2");
+    });
+
+    it("keeps advancing attempts across repeated refunds", async () => {
+        const attempt = await resolveChatChargeAttempt(
+            chatLedgerReader([
+                "chat-charge:m1",
+                "chat-refund:m1",
+                "chat-charge:m1:2",
+                "chat-refund:m1:2",
+            ]),
+            "m1",
+        );
+        assert.equal(attempt.attempt, 3);
+        assert.equal(attempt.chargeIdempotencyKey, "chat-charge:m1:3");
+    });
+
+    it("ignores malformed suffix keys and unrelated messages", async () => {
+        const attempt = await resolveChatChargeAttempt(
+            chatLedgerReader([
+                "chat-charge:m1:not-a-number",
+                "chat-charge:m1:0",
+                "chat-charge:m10:4",
+                "chat-charge:m1:3",
+            ]),
+            "m1",
+        );
+        assert.equal(attempt.attempt, 3);
+    });
+
+    it("builds stable keys for a given attempt", () => {
+        assert.deepEqual(buildChatChargeKeys("m9", 1), {
+            attempt: 1,
+            chargeIdempotencyKey: "chat-charge:m9",
+            refundIdempotencyKey: "chat-refund:m9",
+        });
+        assert.deepEqual(buildChatChargeKeys("m9", 4), {
+            attempt: 4,
+            chargeIdempotencyKey: "chat-charge:m9:4",
+            refundIdempotencyKey: "chat-refund:m9:4",
+        });
     });
 });

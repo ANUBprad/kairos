@@ -71,6 +71,14 @@ export function createMessageRecord(data: CreateMessageData) {
     });
 }
 
+/** Looks up the winning user message for a client retry key, if any. */
+export function findMessageByRequestKey(requestKey: string) {
+    return prisma.message.findUnique({
+        where: { requestKey },
+        select: messageSelect,
+    });
+}
+
 /**
  * Idempotent reservation of a USER message inside the caller's transaction.
  * With a request key, a retried request reuses the winning row instead of
