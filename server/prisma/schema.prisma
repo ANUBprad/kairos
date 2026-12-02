@@ -63,23 +63,23 @@ model User {
 }
 
 model CreditTransaction {
-  id               String                @id @default(cuid())
-  userId           String
-  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  amount           Int                   // positive for purchases/refunds, negative for deductions
-  balanceAfter     Int
-  type             CreditTransactionType
-  description      String
+  id                String                @id @default(cuid())
+  userId            String
+  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount            Int // positive for purchases/refunds, negative for deductions
+  balanceAfter      Int
+  type              CreditTransactionType
+  description       String
   /// Which bucket(s) this entry changed: DAILY, PAID or MIXED. Historical rows
   /// have NULL and are treated as PAID.
-  bucket           String?
-  dailyAmount      Int                   @default(0)
-  paidAmount       Int                   @default(0)
+  bucket            String?
+  dailyAmount       Int                   @default(0)
+  paidAmount        Int                   @default(0)
   balanceAfterDaily Int?
-  balanceAfterPaid Int?
-  metadata         Json?
-  idempotencyKey   String?               @unique
-  createdAt        DateTime              @default(now())
+  balanceAfterPaid  Int?
+  metadata          Json?
+  idempotencyKey    String?               @unique
+  createdAt         DateTime              @default(now())
 
   @@index([userId, createdAt])
   @@index([userId, bucket, createdAt])
@@ -95,7 +95,7 @@ model PaymentRecord {
   razorpayOrderId   String        @unique
   razorpayPaymentId String?       @unique
   razorpaySignature String?
-  amount            Int           // in paise
+  amount            Int // in paise
   currency          String        @default("INR")
   status            PaymentStatus @default(PENDING)
   createdAt         DateTime      @default(now())
@@ -104,8 +104,6 @@ model PaymentRecord {
   @@index([userId])
   @@map("payment_record")
 }
-
-
 
 model Session {
   id        String   @id
@@ -193,15 +191,15 @@ enum IntegrationProvider {
 
 /// Single-use OAuth state records shared by all application instances.
 model OAuthStateNonce {
-  id           String              @id @default(cuid())
-  nonce        String              @unique
-  userId       String
-  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  provider     IntegrationProvider
-  returnTo     String?
-  expiresAt    DateTime
-  consumedAt   DateTime?
-  createdAt    DateTime            @default(now())
+  id         String              @id @default(cuid())
+  nonce      String              @unique
+  userId     String
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider   IntegrationProvider
+  returnTo   String?
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime            @default(now())
 
   @@index([userId, provider])
   @@index([expiresAt])
@@ -224,7 +222,6 @@ model ConnectedAccount {
   @@index([userId])
   @@map("connected_account")
 }
-
 
 enum SourceStatus {
   PENDING
@@ -275,20 +272,24 @@ enum MessageRole {
 }
 
 model Conversation {
-  id                  String    @id @default(cuid())
-  workspaceId         String
+  id                          String    @id @default(cuid())
+  workspaceId                 String
   /// The single document this conversation is grounded in. Null is legacy and
   /// cannot be reused for a new source-scoped request.
-  sourceId            String?
-  title               String?
-  summary             String?
-  summaryMessageCount Int       @default(0)
-  summarizedAt        DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  source              Source?   @relation(fields: [sourceId], references: [id], onDelete: SetNull)
-  messages            Message[]
+  sourceId                    String?
+  /// Set on a NEW conversation created by the explicit legacy recovery flow.
+  /// The old conversation is never mutated. The unique index makes recovery
+  /// idempotent under concurrent requests.
+  recoveredFromConversationId String?   @unique
+  title                       String?
+  summary                     String?
+  summaryMessageCount         Int       @default(0)
+  summarizedAt                DateTime?
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
+  workspace                   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source                      Source?   @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  messages                    Message[]
 
   @@index([workspaceId])
   @@index([workspaceId, sourceId])
@@ -352,7 +353,6 @@ enum ArtifactType {
   PODCAST
 }
 
-
 enum ArtifactStatus {
   PENDING
   PROCESSING
@@ -361,20 +361,23 @@ enum ArtifactStatus {
 }
 
 model LearningArtifact {
-  id             String         @id @default(cuid())
-  workspaceId    String
-  type           ArtifactType
-  title          String
-  content        Json?
-  sourceIds      String[]
-  status         ArtifactStatus @default(PENDING)
-  metadata       Json?
-  refundedAt     DateTime?
-  leaseToken     String?
-  leaseExpiresAt DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  id                      String         @id @default(cuid())
+  workspaceId             String
+  type                    ArtifactType
+  title                   String
+  content                 Json?
+  sourceIds               String[]
+  /// Set on a NEW artifact created by the explicit legacy recovery flow. The
+  /// old artifact is preserved. The unique index makes recovery idempotent.
+  recoveredFromArtifactId String?        @unique
+  status                  ArtifactStatus @default(PENDING)
+  metadata                Json?
+  refundedAt              DateTime?
+  leaseToken              String?
+  leaseExpiresAt          DateTime?
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+  workspace               Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([workspaceId, type])

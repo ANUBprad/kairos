@@ -41,6 +41,13 @@ const sourceScopedConversationsMigration = readFileSync(
   ),
   "utf8",
 );
+const legacyRecoveryMigration = readFileSync(
+  new URL(
+    "../../prisma/migrations/20261202120000_legacy_recovery/migration.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 
 describe("schema and migration parity", () => {
   it("declares the credit ledger idempotency key in schema and migration", () => {
@@ -138,5 +145,30 @@ describe("schema and migration parity", () => {
     assert.match(schema, /Legacy YYYY-MM-DD values remain\s+\/\/\/ readable as midnight UTC/);
     assert.match(schema, /dailyCreditDay\s+String\s+@default\("1970-01-01"\)/);
     assert.doesNotMatch(dailyCreditsMigration, /\bUPDATE\s+/i);
+  });
+
+  it("links explicit recovery records without rewriting or rebinding history", () => {
+    assert.match(schema, /recoveredFromConversationId\s+String\?\s+@unique/);
+    assert.match(schema, /recoveredFromArtifactId\s+String\?\s+@unique/);
+    assert.match(
+      legacyRecoveryMigration,
+      /ALTER TABLE "conversation" ADD COLUMN "recoveredFromConversationId" TEXT/,
+    );
+    assert.match(
+      legacyRecoveryMigration,
+      /CREATE UNIQUE INDEX "conversation_recoveredFromConversationId_key"/,
+    );
+    assert.match(
+      legacyRecoveryMigration,
+      /ALTER TABLE "learning_artifact" ADD COLUMN "recoveredFromArtifactId" TEXT/,
+    );
+    assert.match(
+      legacyRecoveryMigration,
+      /CREATE UNIQUE INDEX "learning_artifact_recoveredFromArtifactId_key"/,
+    );
+    // Recovery adds columns only: existing rows are never rebound or deleted.
+    assert.doesNotMatch(legacyRecoveryMigration, /^\s*UPDATE\s+/im);
+    assert.doesNotMatch(legacyRecoveryMigration, /^\s*DELETE\s+/im);
+    assert.doesNotMatch(legacyRecoveryMigration, /\bDROP\s+COLUMN/i);
   });
 });

@@ -8,6 +8,7 @@ export const artifactSelect = {
     title: true,
     content: true,
     sourceIds: true,
+    recoveredFromArtifactId: true,
     status: true,
     metadata: true,
     refundedAt: true,
@@ -25,6 +26,7 @@ export type CreateArtifactData = {
     type: ArtifactRecord["type"];
     title: string;
     sourceIds: string[];
+    recoveredFromArtifactId?: string;
     status?: ArtifactRecord["status"];
     metadata?: Prisma.InputJsonValue;
 };
@@ -70,6 +72,16 @@ export function findArtifactByIdAndWorkspaceId(
     });
 }
 
+/** Resolves the artifact created by an earlier recovery request. */
+export function findArtifactByRecoveredFromId(
+    recoveredFromArtifactId: string,
+) {
+    return prisma.learningArtifact.findUnique({
+        where: { recoveredFromArtifactId },
+        select: artifactSelect,
+    });
+}
+
 /**
  * Inserts a new learning artifact record (in PENDING status) into PostgreSQL.
  *
@@ -87,6 +99,7 @@ export function createArtifactRecord(
             type: data.type,
             title: data.title,
             sourceIds: data.sourceIds,
+            recoveredFromArtifactId: data.recoveredFromArtifactId,
             status: data.status ?? "PENDING",
             metadata: data.metadata,
         },

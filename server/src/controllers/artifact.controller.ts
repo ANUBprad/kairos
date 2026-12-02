@@ -6,6 +6,8 @@ import {
     deleteArtifactForWorkspace,
     getArtifactForWorkspace,
     listArtifactsForWorkspace,
+    listLegacyArtifactsForWorkspace,
+    recoverArtifactForWorkspace,
     retryArtifactForWorkspace,
 } from "../services/artifact.services.js";
 import { processPodcastInterruption } from "../services/podcast-interruption.services.js";
@@ -16,6 +18,7 @@ import {
     artifactIdParamSchema,
     createArtifactSchema,
     podcastInterruptionSchema,
+    recoverArtifactSchema,
 } from "../validators/artifact.validator.js";
 import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
 import {
@@ -32,6 +35,16 @@ import {
 export async function listArtifacts(req: Request, res: Response) {
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
     const artifacts = await listArtifactsForWorkspace(
+        workspaceId,
+        req.session.user.id,
+    );
+    res.json(artifacts);
+}
+
+/** Lists viewable legacy artifacts that must be recovered before generation. */
+export async function listLegacyArtifacts(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const artifacts = await listLegacyArtifactsForWorkspace(
         workspaceId,
         req.session.user.id,
     );
@@ -98,6 +111,22 @@ export async function retryArtifact(req: Request, res: Response) {
         req.session.user.id,
     );
     res.json(artifact);
+}
+
+/**
+ * Handles HTTP POST request to recover a legacy artifact into a NEW artifact
+ * bound to one explicit READY source. The old artifact is preserved.
+ */
+export async function recoverArtifact(req: Request, res: Response) {
+    const { workspaceId, artifactId } = artifactIdParamSchema.parse(req.params);
+    const input = recoverArtifactSchema.parse(req.body ?? {});
+    const artifact = await recoverArtifactForWorkspace(
+        workspaceId,
+        artifactId,
+        req.session.user.id,
+        input.sourceId,
+    );
+    res.status(201).json(artifact);
 }
 
 /**

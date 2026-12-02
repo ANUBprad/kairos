@@ -16,6 +16,7 @@ import {
     findStaleArtifactIdsForWorkspace,
     findArtifactById,
     findArtifactByIdAndWorkspaceId,
+    findArtifactByRecoveredFromId,
     findArtifactsByWorkspaceId,
     createArtifactRecord,
     claimArtifactForProcessing,
@@ -23,11 +24,17 @@ import {
     markArtifactFailedIfEligible,
     markArtifactPendingForRetry,
     renewArtifactLease,
+    artifactSelect,
     type ArtifactRecord,
 } from "../repository/artifact.repository.js";
+import { findSourceByIdAndWorkspaceId } from "../repository/source.repository.js";
 import { NotFoundError, ValidationError } from "../types/app-error.js";
 import { logger } from "../lib/logger.js";
-import { assertSingleStoredSourceId } from "../lib/rag/source-scope.js";
+import { acquireTransactionLock } from "../lib/postgres-lock.js";
+import {
+    assertSingleStoredSourceId,
+    resolveSingleSourceScope,
+} from "../lib/rag/source-scope.js";
 import {
     gatherSourceContext,
     generateArtifactContent,
@@ -64,6 +71,82 @@ function normalizeArtifactRecord(artifact: ArtifactRecord): ArtifactRecord {
     return { ...artifact, type: "MINDMAP" };
 }
 
+/** Trimmed, de-duplicated stored source ids without trusting legacy arrays. */
+function storedSourceIds(artifact: Pick<ArtifactRecord, "sourceIds">): string[] {
+    return [
+        ...new Set(
+            (artifact.sourceIds ?? [])
+                .map((sourceId) => sourceId.trim())
+                .filter((sourceId) => sourceId.length > 0),
+        ),
+    ];
+}
+
+/**
+ * Classifies artifacts by whether their stored binding can still regenerate
+ * safely: exactly one id that still exists in this workspace and is READY.
+ * Anything else is legacy/recoverable and must not fall through to a workspace
+ * wide generation.
+ */
+async function classifyArtifactBindings(
+    workspaceId: string,
+    artifacts: ArtifactRecord[],
+): Promise<
+    Array<{
+        artifact: ArtifactRecord;
+        recoveryRequired: boolean;
+        storedSourceId: string | null;
+    }>
+> {
+    const candidateIds = [
+        ...new Set(artifacts.flatMap((artifact) => storedSourceIds(artifact))),
+    ];
+    const readyIds = new Set(
+        candidateIds.length === 0
+            ? []
+            : (
+                  await prisma.source.findMany({
+                      where: {
+                          workspaceId,
+                          id: { in: candidateIds },
+                          status: "READY",
+                      },
+                      select: { id: true },
+                  })
+              ).map((source) => source.id),
+    );
+
+    return artifacts.map((artifact) => {
+        const ids = storedSourceIds(artifact);
+        const storedSourceId = ids.length === 1 ? ids[0] : null;
+        return {
+            artifact: normalizeArtifactRecord(artifact),
+            storedSourceId,
+            recoveryRequired:
+                storedSourceId === null || !readyIds.has(storedSourceId),
+        };
+    });
+}
+
+/**
+ * Regeneration is allowed only when the stored binding is exactly one source
+ * that still belongs to this workspace and is READY. Legacy rows must recover
+ * into a new artifact instead of silently widening or reusing a stale scope.
+ */
+async function assertArtifactSourceReady(
+    workspaceId: string,
+    sourceIds: readonly string[] | null | undefined,
+) {
+    const sourceId = assertSingleStoredSourceId(sourceIds);
+    const source = await findSourceByIdAndWorkspaceId(sourceId, workspaceId);
+    if (!source || source.status !== "READY") {
+        throw new ValidationError(
+            "This artifact is not bound to a READY source. Recover it with one ready source before regenerating.",
+        );
+    }
+    return source;
+}
+
 /**
  * Lists all learning artifacts in a workspace.
  *
@@ -87,6 +170,26 @@ export async function listArtifactsForWorkspace(
     }
     const artifacts = await findArtifactsByWorkspaceId(workspaceId);
     return artifacts.map(normalizeArtifactRecord);
+}
+
+/**
+ * Lists artifacts whose stored source binding cannot safely regenerate:
+ * zero/multiple ids, missing sources, or a source that is not READY. They stay
+ * viewable, but must go through explicit recovery to get a new artifact.
+ */
+export async function listLegacyArtifactsForWorkspace(
+    workspaceId: string,
+    userId: string,
+) {
+    await getWorkspaceByIdForUser(workspaceId, userId);
+    const artifacts = await findArtifactsByWorkspaceId(workspaceId);
+    const classified = await classifyArtifactBindings(
+        workspaceId,
+        artifacts,
+    );
+    return classified
+        .filter((entry) => entry.recoveryRequired)
+        .map((entry) => entry.artifact);
 }
 
 /**
@@ -175,6 +278,112 @@ export async function getArtifactForWorkspace(
     return normalizeArtifactRecord(artifact);
 }
 
+/**
+ * Recovers a legacy artifact into a NEW artifact bound to exactly one READY
+ * source. The old artifact is preserved untouched, no content or citations are
+ * copied, and generation reuses the existing billing/outbox creation path.
+ *
+ * The unique `recoveredFromArtifactId` link makes repeated and concurrent
+ * recovery requests return the same new artifact without a second charge.
+ */
+export async function recoverArtifactForWorkspace(
+    workspaceId: string,
+    artifactId: string,
+    userId: string,
+    requestedSourceId: unknown,
+) {
+    await getWorkspaceByIdForUser(workspaceId, userId);
+    const source = await resolveSingleSourceScope(
+        workspaceId,
+        requestedSourceId,
+    );
+
+    const artifact = await findArtifactByIdAndWorkspaceId(
+        artifactId,
+        workspaceId,
+    );
+    if (!artifact) {
+        throw new NotFoundError("Artifact not found");
+    }
+
+    const existing = await findArtifactByRecoveredFromId(artifactId);
+    if (existing) {
+        const existingIds = storedSourceIds(existing);
+        if (existingIds.length !== 1 || existingIds[0] !== source.id) {
+            throw new ValidationError(
+                "This artifact was already recovered to a different source.",
+            );
+        }
+        return normalizeArtifactRecord(existing);
+    }
+
+    const [classification] = await classifyArtifactBindings(workspaceId, [
+        artifact,
+    ]);
+    if (!classification.recoveryRequired) {
+        throw new ValidationError(
+            "This artifact already has one READY source. Retry it or create a new artifact instead.",
+        );
+    }
+
+    await assertCanCreateArtifact(userId, artifact.type);
+    const type = artifact.type === "DIAGRAM" ? "MINDMAP" : artifact.type;
+    await assertCanCreateArtifactType(userId, type);
+
+    const context = await gatherSourceContext(workspaceId, source.id);
+    const title =
+        artifact.title.trim() ||
+        (await generateArtifactTitle(type, context.text));
+
+    const newArtifactId = randomUUID();
+    const chargeIdempotencyKey = `artifact-charge:${newArtifactId}`;
+    const jobKey = `artifact-generate:${newArtifactId}`;
+
+    const result = await prisma.$transaction(async (tx) => {
+        await acquireTransactionLock(tx, "artifact-recovery", artifactId);
+
+        // Another request may have completed recovery while this one gathered
+        // context. Return its artifact instead of creating/charging a second.
+        const alreadyRecovered = await tx.learningArtifact.findUnique({
+            where: { recoveredFromArtifactId: artifactId },
+            select: artifactSelect,
+        });
+        if (alreadyRecovered) {
+            const alreadyRecoveredIds = storedSourceIds(alreadyRecovered);
+            if (
+                alreadyRecoveredIds.length !== 1 ||
+                alreadyRecoveredIds[0] !== source.id
+            ) {
+                throw new ValidationError(
+                    "This artifact was already recovered to a different source.",
+                );
+            }
+            return { artifact: alreadyRecovered, created: false };
+        }
+
+        const created = await insertArtifactCreationInTransaction(tx, {
+            artifactId: newArtifactId,
+            workspaceId,
+            userId,
+            type,
+            title,
+            sourceIds: [source.id],
+            chargeIdempotencyKey,
+            jobKey,
+            recoveredFromArtifactId: artifactId,
+        });
+        return { artifact: created, created: true };
+    });
+
+    if (result.created) {
+        void dispatchDurableJob(jobKey).catch((error) => {
+            logDurableJobError(jobKey, error);
+        });
+    }
+
+    return normalizeArtifactRecord(result.artifact);
+}
+
 export interface ArtifactCreationTxInput {
     artifactId: string;
     workspaceId: string;
@@ -184,6 +393,7 @@ export interface ArtifactCreationTxInput {
     sourceIds: string[];
     chargeIdempotencyKey: string;
     jobKey: string;
+    recoveredFromArtifactId?: string;
 }
 
 /**
@@ -203,6 +413,7 @@ export async function insertArtifactCreationInTransaction(
             type: input.type,
             title: input.title,
             sourceIds: input.sourceIds,
+            recoveredFromArtifactId: input.recoveredFromArtifactId,
             status: "PENDING",
         },
         tx,
@@ -311,15 +522,17 @@ export async function retryArtifactForWorkspace(
     if (artifact.status !== "FAILED") {
         throw new ValidationError("Only failed artifacts can be retried");
     }
-    // Legacy rows with zero or several sources are not silently narrowed.
-    assertSingleStoredSourceId(artifact.sourceIds);
     // A terminal failure was already compensated. Reusing the original charge
-    // key would let a refunded artifact be regenerated for free.
+    // key would let a refunded artifact be regenerated for free. This is
+    // checked first so the specific refund guidance wins over source binding.
     if (artifact.refundedAt) {
         throw new ValidationError(
             "This artifact was refunded after a terminal failure. Create a new artifact instead.",
         );
     }
+    // Legacy rows with zero, multiple, missing or non-ready sources are not
+    // silently narrowed. They must be recovered into a new artifact first.
+    await assertArtifactSourceReady(workspaceId, artifact.sourceIds);
 
     const transitioned = await markArtifactPendingForRetry(artifactId);
     if (!transitioned) {

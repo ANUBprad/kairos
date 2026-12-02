@@ -5,6 +5,7 @@ export const conversationSelect = {
     id: true,
     workspaceId: true,
     sourceId: true,
+    recoveredFromConversationId: true,
     title: true,
     summary: true,
     summaryMessageCount: true,
@@ -35,6 +36,29 @@ export function findConversationsByWorkspaceId(
         select: conversationSelect,
         orderBy: { updatedAt: "desc" },
         take: 100,
+    });
+}
+
+/**
+ * Lists only pre-source-scoping conversations. They are read-only history and
+ * must never be selected for a source-scoped chat request.
+ */
+export function findLegacyConversationsByWorkspaceId(workspaceId: string) {
+    return prisma.conversation.findMany({
+        where: { workspaceId, sourceId: null },
+        select: conversationSelect,
+        orderBy: { updatedAt: "desc" },
+        take: 100,
+    });
+}
+
+/** Resolves the conversation created by an earlier recovery request. */
+export function findConversationByRecoveredFromId(
+    recoveredFromConversationId: string,
+) {
+    return prisma.conversation.findUnique({
+        where: { recoveredFromConversationId },
+        select: conversationSelect,
     });
 }
 
@@ -80,12 +104,16 @@ export function createConversationRecord(
     workspaceId: string,
     title?: string,
     sourceId?: string,
+    recoveredFromConversationId?: string,
+    tx?: Prisma.TransactionClient,
 ) {
-    return prisma.conversation.create({
+    return (tx ?? prisma).conversation.create({
         data: {
             workspaceId,
             title: title ?? null,
             sourceId: sourceId ?? null,
+            recoveredFromConversationId:
+                recoveredFromConversationId ?? null,
         },
         select: conversationSelect,
     });

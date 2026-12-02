@@ -87,6 +87,27 @@ export const createConversationSchema = z
 
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 
+export const recoverConversationSchema = z
+    .object({
+        sourceId: sourceIdField,
+        sourceIds: z.unknown().optional(),
+        copyUserMessages: z.boolean().optional(),
+    })
+    .superRefine((value, ctx) => {
+        if (value.sourceIds !== undefined) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["sourceIds"],
+                message:
+                    "Multiple-source selection is not supported. Send exactly one sourceId.",
+            });
+        }
+    });
+
+export type RecoverConversationInput = z.infer<
+    typeof recoverConversationSchema
+>;
+
 export const enhancePromptSchema = z
     .object({
         prompt: z.string().trim().min(1).max(8000),

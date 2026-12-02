@@ -5,6 +5,9 @@ import {
     deleteConversation,
     listConversationMessages,
     listConversations,
+    listLegacyConversationMessages,
+    listLegacyConversations,
+    recoverConversation,
     enhancePrompt,
     streamChat,
 } from "../controllers/chat.controller.js";
@@ -14,6 +17,15 @@ export const conversationRoutes = Router({ mergeParams: true });
 
 conversationRoutes.get("/", asyncHandler(listConversations));
 conversationRoutes.post("/", asyncHandler(createConversation));
+conversationRoutes.get("/legacy", asyncHandler(listLegacyConversations));
+conversationRoutes.get(
+    "/legacy/:conversationId/messages",
+    asyncHandler(listLegacyConversationMessages),
+);
+conversationRoutes.post(
+    "/:conversationId/recover",
+    asyncHandler(recoverConversation),
+);
 conversationRoutes.get(
     "/:conversationId/messages",
     asyncHandler(listConversationMessages),

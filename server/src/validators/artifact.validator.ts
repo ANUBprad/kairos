@@ -45,3 +45,25 @@ export const podcastInterruptionSchema = z.object({
 });
 
 export type CreateArtifactInput = z.infer<typeof createArtifactSchema>;
+
+export const recoverArtifactSchema = z
+    .object({
+        sourceId: z
+            .string()
+            .trim()
+            .regex(SOURCE_ID_PATTERN, "Select exactly one source"),
+        // Legacy plural payloads are rejected by recovery too.
+        sourceIds: z.unknown().optional(),
+    })
+    .superRefine((value, ctx) => {
+        if (value.sourceIds !== undefined) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["sourceIds"],
+                message:
+                    "Multiple-source selection is not supported. Send exactly one sourceId.",
+            });
+        }
+    });
+
+export type RecoverArtifactInput = z.infer<typeof recoverArtifactSchema>;

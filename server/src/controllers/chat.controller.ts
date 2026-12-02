@@ -5,7 +5,10 @@ import {
     createConversationForWorkspace,
     deleteConversationForWorkspace,
     getConversationMessagesForWorkspace,
+    getLegacyConversationMessagesForWorkspace,
     listConversationsForWorkspace,
+    listLegacyConversationsForWorkspace,
+    recoverConversationForWorkspace,
     streamWorkspaceChat,
 } from "../services/chat.services.js";
 import { enhanceChatPromptForWorkspace } from "../services/chat-prompt.services.js";
@@ -14,6 +17,7 @@ import {
     conversationIdParamSchema,
     createConversationSchema,
     enhancePromptSchema,
+    recoverConversationSchema,
     sourceScopeQuerySchema,
 } from "../validators/chat.validator.js";
 import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
@@ -33,6 +37,49 @@ export async function listConversations(req: Request, res: Response) {
         sourceId,
     );
     res.json(conversations);
+}
+
+/** Lists read-only conversations created before source scoping. */
+export async function listLegacyConversations(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const conversations = await listLegacyConversationsForWorkspace(
+        workspaceId,
+        req.session.user.id,
+    );
+    res.json(conversations);
+}
+
+/** Reads messages from a legacy conversation without a source scope. */
+export async function listLegacyConversationMessages(
+    req: Request,
+    res: Response,
+) {
+    const { workspaceId, conversationId } =
+        conversationIdParamSchema.parse(req.params);
+    const messages = await getLegacyConversationMessagesForWorkspace(
+        workspaceId,
+        conversationId,
+        req.session.user.id,
+    );
+    res.json(messages);
+}
+
+/**
+ * Creates a NEW source-bound conversation from a legacy one. The legacy
+ * conversation is preserved unchanged.
+ */
+export async function recoverConversation(req: Request, res: Response) {
+    const { workspaceId, conversationId } =
+        conversationIdParamSchema.parse(req.params);
+    const input = recoverConversationSchema.parse(req.body ?? {});
+    const conversation = await recoverConversationForWorkspace(
+        workspaceId,
+        conversationId,
+        req.session.user.id,
+        input.sourceId,
+        input.copyUserMessages ?? false,
+    );
+    res.status(201).json(conversation);
 }
 
 /**

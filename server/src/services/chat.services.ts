@@ -33,9 +33,12 @@ import { reconcileWorkspaceCitations } from "../lib/rag/reconcile.js";
 import { resolveReasoningMode } from "../lib/rag/reasoning.js";
 import { resolveSingleSourceScope } from "../lib/rag/source-scope.js";
 import {
+    conversationSelect,
     createConversationRecord,
     findConversationByIdAndWorkspaceId,
+    findConversationByRecoveredFromId,
     findConversationsByWorkspaceId,
+    findLegacyConversationsByWorkspaceId,
     touchConversation,
     updateConversationRecord,
     deleteConversationRecord,
@@ -72,6 +75,7 @@ import {
     type RefundChargeInput,
 } from "./credit.services.js";
 import { logger } from "../lib/logger.js";
+import { acquireTransactionLock } from "../lib/postgres-lock.js";
 import { createRequestMetrics } from "../lib/observability/request-metrics.js";
 import { estimateChatCostUsd } from "../lib/openai.js";
 import { createMessageMetricsRecord } from "../repository/message-metrics.repository.js";
@@ -132,6 +136,143 @@ export async function listConversationsForWorkspace(
     await getWorkspaceByIdForUser(workspaceId, userId);
     const source = await resolveSingleSourceScope(workspaceId, sourceId);
     return findConversationsByWorkspaceId(workspaceId, source.id);
+}
+
+/**
+ * Lists pre-source-scoping conversations. They stay viewable as read-only
+ * history; recovery is always an explicit new-conversation flow.
+ */
+export async function listLegacyConversationsForWorkspace(
+    workspaceId: string,
+    userId: string,
+) {
+    await getWorkspaceByIdForUser(workspaceId, userId);
+    return findLegacyConversationsByWorkspaceId(workspaceId);
+}
+
+/**
+ * Loads messages for a legacy conversation without requiring a source.
+ *
+ * This endpoint only serves conversations whose `sourceId` is null. A
+ * source-bound conversation must continue to be read through the strict
+ * single-source history endpoint.
+ */
+export async function getLegacyConversationMessagesForWorkspace(
+    workspaceId: string,
+    conversationId: string,
+    userId: string,
+) {
+    await getWorkspaceByIdForUser(workspaceId, userId);
+
+    const conversation = await findConversationByIdAndWorkspaceId(
+        conversationId,
+        workspaceId,
+    );
+    if (!conversation || conversation.sourceId !== null) {
+        throw new NotFoundError("Legacy conversation not found");
+    }
+
+    return findMessagesByConversationId(conversationId);
+}
+
+/**
+ * Recovers a legacy conversation into a NEW conversation bound to exactly one
+ * READY source. The legacy row is never mutated or rebound.
+ *
+ * Only USER question text can optionally be copied; assistant answers and
+ * their citations are intentionally not carried across because they were not
+ * grounded in the newly selected source.
+ */
+export async function recoverConversationForWorkspace(
+    workspaceId: string,
+    conversationId: string,
+    userId: string,
+    requestedSourceId: unknown,
+    copyUserMessages: boolean,
+) {
+    await getWorkspaceByIdForUser(workspaceId, userId);
+    const source = await resolveSingleSourceScope(
+        workspaceId,
+        requestedSourceId,
+    );
+
+    const legacyConversation = await findConversationByIdAndWorkspaceId(
+        conversationId,
+        workspaceId,
+    );
+    if (!legacyConversation) {
+        throw new NotFoundError("Conversation not found");
+    }
+    if (legacyConversation.sourceId !== null) {
+        throw new ValidationError(
+            "Only legacy conversations without a source can be recovered. Continue this conversation normally.",
+        );
+    }
+
+    const existing =
+        await findConversationByRecoveredFromId(conversationId);
+    if (existing) {
+        if (existing.sourceId !== source.id) {
+            throw new ValidationError(
+                "This conversation was already recovered to a different source.",
+            );
+        }
+        return existing;
+    }
+
+    return prisma.$transaction(async (tx) => {
+        await acquireTransactionLock(
+            tx,
+            "conversation-recovery",
+            conversationId,
+        );
+
+        // Re-check under the transaction lock so a concurrent request returns
+        // the same recovered conversation instead of creating a second one.
+        const alreadyRecovered = await tx.conversation.findUnique({
+            where: { recoveredFromConversationId: conversationId },
+            select: conversationSelect,
+        });
+        if (alreadyRecovered) {
+            if (alreadyRecovered.sourceId !== source.id) {
+                throw new ValidationError(
+                    "This conversation was already recovered to a different source.",
+                );
+            }
+            return alreadyRecovered;
+        }
+
+        const recovered = await createConversationRecord(
+            workspaceId,
+            legacyConversation.title ?? undefined,
+            source.id,
+            conversationId,
+            tx,
+        );
+
+        if (copyUserMessages) {
+            const questions = await tx.message.findMany({
+                where: {
+                    conversationId,
+                    role: "USER",
+                },
+                select: { content: true },
+                orderBy: { createdAt: "asc" },
+                take: 200,
+            });
+            if (questions.length > 0) {
+                await tx.message.createMany({
+                    data: questions.map((question) => ({
+                        conversationId: recovered.id,
+                        role: "USER" as const,
+                        content: question.content,
+                    })),
+                });
+            }
+        }
+
+        return recovered;
+    });
 }
 
 /**

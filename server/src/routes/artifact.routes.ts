@@ -4,7 +4,9 @@ import {
     deleteArtifact,
     getArtifact,
     listArtifacts,
+    listLegacyArtifacts,
     interruptPodcast,
+    recoverArtifact,
     retryArtifact,
     streamPodcastAudio,
 } from "../controllers/artifact.controller.js";
@@ -15,9 +17,11 @@ export const artifactRoutes = Router({ mergeParams: true });
 
 artifactRoutes.get("/", asyncHandler(listArtifacts));
 artifactRoutes.post("/", asyncHandler(createArtifact));
+artifactRoutes.get("/legacy", asyncHandler(listLegacyArtifacts));
 artifactRoutes.get("/:artifactId", asyncHandler(getArtifact));
 artifactRoutes.get("/:artifactId/audio", asyncHandler(streamPodcastAudio));
 artifactRoutes.delete("/:artifactId", asyncHandler(deleteArtifact));
+artifactRoutes.post("/:artifactId/recover", asyncHandler(recoverArtifact));
 artifactRoutes.post("/:artifactId/retry", asyncHandler(retryArtifact));
 artifactRoutes.post("/:artifactId/podcast/interrupt", asyncHandler(interruptPodcast));
 artifactRoutes.post("/:artifactId/export/notion", asyncHandler(exportToNotion));
