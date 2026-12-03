@@ -28,6 +28,8 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-text: var(--primary-text);
+  --color-primary-text-hover: var(--primary-text-hover);
   --color-primary-subtle: var(--primary-subtle);
   --color-primary-border: var(--primary-border);
   --color-popover-foreground: var(--popover-foreground);
@@ -221,6 +223,132 @@
   --shadow-lift: 0 24px 60px -28px rgba(0, 0, 0, 0.9);
 }
 
+/* Landing scope. The marketing page is allowed a warmer, valley-derived
+   palette than the app shell; dashboards, auth and billing keep the tokens
+   above untouched because every override is scoped to .kairos-landing. */
+.kairos-landing {
+  --landing-ivory: #faf7f2;
+  --landing-paper: #ffffff;
+  --landing-sand: #f3eee7;
+  --landing-sand-deep: #ece4d8;
+  --landing-ink: #24211e;
+  --landing-ink-2: #5f5a54;
+  --landing-ink-3: #6f6962;
+  --landing-line: #e6ded2;
+  --landing-line-soft: #f0e9df;
+  --landing-orange: #e85d24;
+  --landing-orange-hover: #d75620;
+  --landing-orange-text: #b4470f;
+  --landing-orange-text-hover: #8f3409;
+  --landing-orange-text-deep: #963708;
+  --landing-orange-ink: #1a120c;
+  --landing-orange-soft: rgba(232, 93, 36, 0.09);
+  --landing-orange-line: rgba(232, 93, 36, 0.26);
+  --landing-shadow: 0 1px 2px rgba(36, 33, 30, 0.04),
+    0 24px 50px -34px rgba(36, 33, 30, 0.35);
+  --landing-shadow-lift: 0 30px 70px -38px rgba(36, 33, 30, 0.42);
+
+  --background: var(--landing-ivory);
+  --background-secondary: var(--landing-sand);
+  --surface: var(--landing-paper);
+  --surface-elevated: var(--landing-paper);
+  --surface-hover: var(--landing-sand);
+  --surface-raised: var(--landing-paper);
+  --panel: var(--landing-paper);
+  --card: var(--landing-paper);
+  --card-foreground: var(--landing-ink);
+  --popover: var(--landing-paper);
+  --popover-foreground: var(--landing-ink);
+
+  --foreground: var(--landing-ink);
+  --foreground-secondary: var(--landing-ink-2);
+  --foreground-muted: var(--landing-ink-3);
+
+  --primary: var(--landing-orange);
+  --primary-hover: var(--landing-orange-hover);
+  --primary-text: var(--landing-orange-text);
+  --primary-text-hover: var(--landing-orange-text-hover);
+  --primary-text-deep: var(--landing-orange-text-deep);
+  --primary-foreground: var(--landing-orange-ink);
+  --primary-subtle: var(--landing-orange-soft);
+  --primary-border: var(--landing-orange-line);
+
+  --secondary: var(--landing-sand);
+  --secondary-foreground: var(--landing-ink);
+  --muted: var(--landing-sand);
+  --muted-foreground: var(--landing-ink-3);
+  --accent: var(--landing-orange-soft);
+  --accent-foreground: var(--landing-ink);
+  --border: var(--landing-line);
+  --border-subtle: var(--landing-line-soft);
+  --input: var(--landing-line);
+  --ring: var(--landing-orange);
+
+  --brand: var(--primary-text);
+  --brand-accent: var(--primary);
+  --brand-soft: var(--primary-subtle);
+  --brand-quiet: color-mix(in srgb, var(--background) 94%, var(--primary));
+
+  --editorial-bg: var(--background);
+  --editorial-ink: var(--foreground);
+  --editorial-muted: var(--foreground-secondary);
+  --editorial-border: var(--border);
+  --editorial-surface: var(--surface);
+  --navy: var(--editorial-bg);
+  --navy-card: var(--card);
+
+  --pipeline-bg: var(--background-secondary);
+  --pipeline-ink: var(--foreground);
+  --pipeline-muted: var(--foreground-secondary);
+  --pipeline-line: var(--border);
+  --processing: var(--primary);
+  --processing-deep: var(--landing-orange-text);
+  --processing-rgb: 232 93 36;
+  --processing-deep-rgb: 180 71 15;
+  --spark-rgb: 255 138 92;
+  --pipeline-shadow-card: var(--landing-shadow);
+  --pipeline-shadow-badge: var(--landing-shadow);
+
+  --selection: rgba(232, 93, 36, 0.18);
+  --selection-foreground: var(--landing-ink);
+  --shadow-panel: var(--landing-shadow);
+  --shadow-lift: var(--landing-shadow-lift);
+
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.dark .kairos-landing {
+  --landing-ivory: #111111;
+  --landing-paper: #181818;
+  --landing-sand: #1c1c1c;
+  --landing-sand-deep: #202020;
+  --landing-ink: #f5f3ef;
+  --landing-ink-2: #c2bcb3;
+  --landing-ink-3: #a7a29b;
+  --landing-line: #2a2a2a;
+  --landing-line-soft: #202020;
+  --landing-orange: #ff6b35;
+  --landing-orange-hover: #ff8558;
+  --landing-orange-text: #ff8f66;
+  --landing-orange-text-hover: #ffb08f;
+  --landing-orange-text-deep: #ffb08f;
+  --landing-orange-ink: #1a120c;
+  --landing-orange-soft: rgba(255, 107, 53, 0.12);
+  --landing-orange-line: rgba(255, 107, 53, 0.32);
+  --landing-shadow: 0 1px 2px rgba(0, 0, 0, 0.45),
+    0 24px 54px -34px rgba(0, 0, 0, 0.9);
+  --landing-shadow-lift: 0 32px 76px -36px rgba(0, 0, 0, 0.95);
+
+  --processing-deep: #ff8558;
+  --processing-rgb: 255 107 53;
+  --processing-deep-rgb: 255 133 88;
+  --spark-rgb: 255 176 118;
+
+  --selection: rgba(255, 107, 53, 0.28);
+  --selection-foreground: var(--landing-ink);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -297,6 +425,37 @@
   font-weight: 500;
   letter-spacing: 0.18em;
   text-transform: uppercase;
+}
+
+/* Orange text is deliberately deeper than orange fill. Small labels, links and
+   icons have to clear AA on ivory/sand, while buttons, rules and marks keep the
+   brighter brand orange. */
+.kairos-landing .text-primary,
+.kairos-landing .hover\:text-primary:hover,
+.kairos-landing .hover\:text-primary\/80:hover {
+  color: var(--primary-text);
+}
+
+.kairos-landing .hover\:text-primary-hover:hover {
+  color: var(--primary-text-hover);
+}
+
+.kairos-landing .text-processing {
+  color: var(--primary-text);
+}
+
+.kairos-landing .kairos-footer-topline span:last-child,
+.kairos-landing .kairos-footer-meta a:hover,
+.kairos-landing .kairos-footer-link:hover {
+  color: var(--primary-text);
+}
+
+.kairos-landing .kairos-footer-heading {
+  color: var(--primary-text-deep);
+}
+
+.kairos-landing .kairos-footer-bottom a:hover {
+  color: var(--primary-text-deep);
 }
 
 .kairos-editorial-title {
@@ -396,7 +555,7 @@
 
 .kairos-dark-section .kairos-kicker,
 .kairos-dark-section .kairos-eyebrow {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 .kairos-dark-section .kairos-lede {
@@ -715,10 +874,51 @@
   filter: blur(18px);
 }
 
-/* Cinematic hero: a real sunset frame sits under editorial type. The poster
-   is always present, so playback is never required for the hero to read. */
+/* Floating navigation over the valley. At rest it is a translucent tint of the
+   page; once scrolled — or when the mobile drawer is open — it settles into a
+   bordered surface without taking more vertical space. */
+.kairos-nav {
+  border-bottom: 1px solid transparent;
+  background: color-mix(in srgb, var(--background) 24%, transparent);
+  backdrop-filter: blur(8px);
+  transition:
+    background-color 260ms ease,
+    border-color 260ms ease,
+    box-shadow 260ms ease,
+    backdrop-filter 260ms ease;
+}
+
+.dark .kairos-nav {
+  background: color-mix(in srgb, var(--background) 58%, transparent);
+}
+
+.kairos-nav[data-scrolled="true"],
+.kairos-nav[data-open="true"] {
+  border-bottom-color: var(--border);
+  background: color-mix(in srgb, var(--background) 90%, transparent);
+  box-shadow: 0 12px 34px -30px rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+
+.kairos-nav-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kairos-nav-drawer[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.kairos-nav-drawer > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Cinematic hero: one local valley photograph, a theme-aware scrim and a single
+   entrance settle. No video, no looping motion, no runtime image service. */
 .kairos-hero {
-  background: var(--editorial-bg);
+  background: var(--background);
 }
 
 .kairos-hero-media {
@@ -729,30 +929,22 @@
   pointer-events: none;
 }
 
-.kairos-hero-poster,
-.kairos-hero-video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+.kairos-hero-image {
   object-fit: cover;
-  object-position: center 58%;
+  object-position: center 56%;
+  transform: scale(1.02);
+  animation: kairos-hero-settle 1800ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.kairos-hero-poster {
-  opacity: 0.7;
-}
-
-.kairos-hero-video {
-  opacity: 0.9;
-}
-
-:root:not(.dark) .kairos-hero-poster {
-  opacity: 0.28;
-}
-
-:root:not(.dark) .kairos-hero-video {
-  opacity: 0.34;
+@keyframes kairos-hero-settle {
+  from {
+    opacity: 0.55;
+    transform: scale(1.075);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.02);
+  }
 }
 
 .kairos-hero-scrim {
@@ -760,67 +952,364 @@
   inset: 0;
   background:
     linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--editorial-bg) 88%, transparent) 0%,
-      color-mix(in srgb, var(--editorial-bg) 44%, transparent) 48%,
-      color-mix(in srgb, var(--editorial-bg) 94%, transparent) 100%
+      to bottom,
+      rgb(8 8 8 / 0.66) 0%,
+      rgb(8 8 8 / 0.2) 30%,
+      rgb(8 8 8 / 0.58) 72%,
+      #111111 100%
     ),
     linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--editorial-bg) 58%, transparent) 0%,
-      transparent 44%,
-      color-mix(in srgb, var(--editorial-bg) 48%, transparent) 100%
+      94deg,
+      rgb(8 8 8 / 0.94) 0%,
+      rgb(8 8 8 / 0.8) 34%,
+      rgb(8 8 8 / 0.32) 66%,
+      rgb(8 8 8 / 0.06) 100%
     );
 }
 
 :root:not(.dark) .kairos-hero-scrim {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--editorial-bg) 94%, transparent) 0%,
-    color-mix(in srgb, var(--editorial-bg) 68%, transparent) 48%,
-    color-mix(in srgb, var(--editorial-bg) 96%, transparent) 100%
-  );
+  background:
+    linear-gradient(
+      to bottom,
+      rgb(250 247 242 / 0.42) 0%,
+      rgb(250 247 242 / 0.05) 30%,
+      rgb(250 247 242 / 0.58) 72%,
+      var(--background) 100%
+    ),
+    linear-gradient(
+      94deg,
+      rgb(250 247 242 / 0.97) 0%,
+      rgb(250 247 242 / 0.9) 36%,
+      rgb(250 247 242 / 0.46) 68%,
+      rgb(250 247 242 / 0.04) 100%
+    );
 }
 
 .kairos-hero-warmth {
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    ellipse 54% 28% at 50% 72%,
-    color-mix(in srgb, var(--primary) 18%, transparent),
-    transparent 72%
-  );
+  background:
+    radial-gradient(
+      ellipse 46% 34% at 12% 80%,
+      color-mix(in srgb, var(--primary) 24%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 32% 24% at 84% 16%,
+      color-mix(in srgb, var(--primary) 14%, transparent),
+      transparent 74%
+    );
 }
 
 :root:not(.dark) .kairos-hero-warmth {
-  opacity: 0.55;
+  opacity: 0.5;
+  mix-blend-mode: multiply;
 }
 
-.kairos-hero-fade {
+.kairos-hero-vignette {
   position: absolute;
-  inset: auto 0 -1px;
-  height: 7rem;
-  background: linear-gradient(to bottom, transparent, var(--editorial-bg));
+  inset: 0;
+  background: radial-gradient(
+    ellipse 86% 74% at 58% 44%,
+    transparent 56%,
+    rgb(0 0 0 / 0.34) 100%
+  );
 }
 
-.kairos-hero-brand {
+:root:not(.dark) .kairos-hero-vignette {
+  background: radial-gradient(
+    ellipse 86% 74% at 58% 44%,
+    transparent 62%,
+    rgb(84 68 52 / 0.14) 100%
+  );
+}
+
+.kairos-hero-copy {
+  max-width: 44rem;
+}
+
+.kairos-hero-copy > * {
+  animation: kairos-hero-rise 820ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kairos-hero-copy > :nth-child(1) {
+  animation-delay: 90ms;
+}
+
+.kairos-hero-copy > :nth-child(2) {
+  animation-delay: 180ms;
+}
+
+.kairos-hero-copy > :nth-child(3) {
+  animation-delay: 280ms;
+}
+
+.kairos-hero-copy > :nth-child(4) {
+  animation-delay: 380ms;
+}
+
+.kairos-hero-copy > :nth-child(5) {
+  animation-delay: 470ms;
+}
+
+@keyframes kairos-hero-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.kairos-hero-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  color: var(--foreground);
-  font-family: var(--font-kairos-display);
-  font-size: clamp(0.7rem, 1.2vw, 0.8125rem);
-  font-weight: 700;
-  letter-spacing: 0.42em;
-  line-height: 1;
+  gap: 0.7rem;
+  color: var(--foreground-secondary);
+  font-family: var(--font-kairos-mono);
+  font-size: clamp(0.6rem, 0.9vw, 0.7rem);
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  line-height: 1.4;
   text-transform: uppercase;
 }
 
-.kairos-hero-brand-rule {
-  width: clamp(1rem, 3vw, 2rem);
+.kairos-hero-eyebrow::before {
+  content: "";
+  width: 1.9rem;
   height: 1px;
+  flex: none;
   background: var(--primary);
-  opacity: 0.85;
+}
+
+.kairos-hero-title {
+  margin-top: 1.4rem;
+  max-width: 13ch;
+  color: var(--foreground);
+  font-family: var(--font-kairos-serif);
+  font-size: clamp(2.75rem, 7.4vw, 6.25rem);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.kairos-hero-title em {
+  color: var(--primary-text, var(--primary));
+  font-style: italic;
+}
+
+.kairos-hero-lede {
+  margin-top: clamp(1.25rem, 2vw, 1.75rem);
+  max-width: 34rem;
+  color: var(--foreground-secondary);
+  font-size: clamp(0.95rem, 1.1vw, 1.0625rem);
+  line-height: 1.72;
+}
+
+.kairos-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: clamp(1.75rem, 3vw, 2.5rem);
+}
+
+.kairos-hero-cta {
+  padding: 0.85rem 1.5rem;
+}
+
+.kairos-hero-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent);
+  border-radius: 9999px;
+  padding: 0.85rem 1.5rem;
+  background: color-mix(in srgb, var(--background) 55%, transparent);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  backdrop-filter: blur(10px);
+  transition:
+    transform 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.kairos-hero-cta-secondary:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  background: color-mix(in srgb, var(--background) 78%, transparent);
+}
+
+.kairos-hero-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: clamp(1.75rem, 3vw, 2.25rem);
+  color: var(--foreground-secondary);
+  font-family: var(--font-kairos-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.kairos-hero-sources li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kairos-hero-sources li + li::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--primary);
+  opacity: 0.7;
+}
+
+.kairos-hero-scroll {
+  position: absolute;
+  right: clamp(1.25rem, 4vw, 3rem);
+  bottom: 1.75rem;
+  z-index: 10;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--foreground-secondary);
+  font-family: var(--font-kairos-mono);
+  font-size: 0.5625rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  writing-mode: vertical-rl;
+}
+
+.kairos-hero-scroll::after {
+  content: "";
+  width: 1px;
+  height: 2.75rem;
+  background: linear-gradient(to bottom, var(--primary), transparent);
+}
+
+@media (min-width: 1024px) {
+  .kairos-hero-scroll {
+    display: inline-flex;
+  }
+}
+
+/* Product photography is always shown as a real screenshot inside a token-built
+   frame; the frame carries the depth so the image itself can stay untouched. */
+.kairos-shot {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1.35rem;
+  background: var(--surface);
+  box-shadow: var(--shadow-lift);
+}
+
+.kairos-shot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+
+.dark .kairos-shot::after {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+.kairos-shot-inset {
+  position: absolute;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  box-shadow: var(--shadow-lift);
+}
+
+.kairos-warm-orb {
+  position: absolute;
+  width: min(34rem, 72vw);
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--primary) 18%, transparent),
+    transparent 68%
+  );
+  filter: blur(16px);
+  pointer-events: none;
+}
+
+/* The final conversion band stays charcoal in both themes so it reads as one
+   intentional chapter rather than an inverted section. */
+.kairos-cta-band {
+  --background: #111111;
+  --foreground: #f5f3ef;
+  --foreground-secondary: #c2bcb3;
+  --foreground-muted: #a7a29b;
+  --muted-foreground: #c2bcb3;
+  --border: rgb(255 255 255 / 0.14);
+  --border-subtle: rgb(255 255 255 / 0.08);
+  --surface: rgb(255 255 255 / 0.06);
+  --surface-elevated: rgb(255 255 255 / 0.09);
+  --surface-hover: rgb(255 255 255 / 0.12);
+  --panel: rgb(255 255 255 / 0.06);
+  --card: rgb(255 255 255 / 0.06);
+  --primary: #ff6b35;
+  --primary-hover: #ff8558;
+  --primary-text: #ff8558;
+  --primary-text-hover: #ffb08f;
+  --primary-foreground: #1a120c;
+  --primary-subtle: rgba(255, 107, 53, 0.14);
+  --primary-border: rgba(255, 107, 53, 0.36);
+  --ring: #ff6b35;
+  --editorial-bg: #111111;
+  --editorial-ink: var(--foreground);
+  --editorial-muted: var(--foreground-secondary);
+  --editorial-border: var(--border);
+  --editorial-surface: var(--surface);
+  background: #111111;
+  color: var(--foreground);
+}
+
+.kairos-cta-band .kairos-kicker {
+  color: var(--foreground-secondary);
+}
+
+.kairos-cta-image {
+  object-fit: cover;
+  object-position: center 62%;
+  opacity: 0.28;
+  filter: saturate(0.92);
+  mask-image: linear-gradient(to bottom, black, transparent 88%);
+}
+
+.kairos-cta-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgb(17 17 17 / 0.7) 0%,
+      rgb(17 17 17 / 0.35) 45%,
+      #111111 100%
+    ),
+    radial-gradient(
+      ellipse 48% 46% at 78% 22%,
+      color-mix(in srgb, var(--primary) 18%, transparent),
+      transparent 72%
+    );
 }
 
 /* Scroll-driven workflow: one sticky demonstration with six cumulative states.
@@ -911,7 +1400,7 @@
 }
 
 .kairos-workflow-rail-item[data-state="active"] .kairos-workflow-rail-index {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 .kairos-workflow-rail-item h3 {
@@ -921,7 +1410,7 @@
 }
 
 .kairos-workflow-rail-item[data-state="active"] h3 {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 .kairos-workflow-rail-item p {
@@ -989,7 +1478,7 @@
 
 .kairos-workflow-demo-count {
   margin-left: auto;
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 .kairos-workflow-canvas {
@@ -1039,7 +1528,7 @@
 }
 
 .kairos-workflow-panel-label {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   font-family: var(--font-kairos-mono);
   font-size: 0.5625rem;
   letter-spacing: 0.14em;
@@ -1066,7 +1555,7 @@
 
 .kairos-workflow-panel[data-step="0"] .kairos-workflow-chips span:first-child {
   border-color: var(--primary-border);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 .kairos-workflow-panel-foot {
@@ -1144,7 +1633,7 @@
 
 .kairos-workflow-cite,
 .kairos-workflow-inline-cite {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   font-family: var(--font-kairos-mono);
   font-size: 0.5625rem;
 }
@@ -1155,7 +1644,7 @@
 
 .kairos-workflow-outputs span:first-child {
   border-color: var(--primary-border);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 @media (max-width: 1023px) {
@@ -1500,7 +1989,7 @@
   margin-top: clamp(3rem, 6vw, 5rem);
   border-top: 1px solid var(--border);
   padding-top: 1.25rem;
-  color: var(--foreground-muted);
+  color: var(--foreground);
   font-family: var(--font-kairos-mono);
   font-size: 0.625rem;
   letter-spacing: 0.08em;
@@ -1602,6 +2091,18 @@
     opacity: 1 !important;
     transform: none !important;
     filter: none !important;
+    transition: none !important;
+  }
+
+  .kairos-hero-image,
+  .kairos-hero-copy > * {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .kairos-nav,
+  .kairos-nav-drawer {
     transition: none !important;
   }
 

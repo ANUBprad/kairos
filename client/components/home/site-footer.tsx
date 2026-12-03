@@ -43,8 +43,8 @@ export function SiteFooter() {
 
       <div className="kairos-section-wrap kairos-footer-content relative z-10">
         <div className="kairos-footer-topline">
-          <span>The research workspace</span>
-          <span>Black + orange, evidence first</span>
+          <span>The knowledge workspace</span>
+          <span>Evidence over guesswork</span>
         </div>
 
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,2fr)] lg:gap-16">
@@ -55,21 +55,20 @@ export function SiteFooter() {
                 textSize="text-[22px]"
                 textColor="text-foreground"
                 iconClassName="text-primary"
-                subtitle="Research workspace"
+                subtitle="Knowledge workspace"
               />
             </Link>
 
             <p className="kairos-footer-statement">
-              One library. Every answer traceable.
+              Everything you know, in one intelligent workspace.
             </p>
             <p className="kairos-footer-description">
-              Kairos reads across your sources, returns cited answers, and turns
-              the same material into study artifacts and an interruptible
-              podcast.
+              Kairos turns documents, pages and transcripts into cited answers,
+              study material and a podcast you can interrupt.
             </p>
 
             <Link href="/signup" className="kairos-button kairos-button-primary mt-7">
-              Start researching
+              Start with Kairos
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
 
@@ -102,7 +101,7 @@ export function SiteFooter() {
         </div>
 
         <div className="kairos-footer-bottom">
-          <span>Connections are managed in workspace settings.</span>
+          <span>Your sources stay yours. Connections are managed in workspace settings.</span>
           <div className="flex items-center gap-5">
             <a
               href={DOCS_URL}

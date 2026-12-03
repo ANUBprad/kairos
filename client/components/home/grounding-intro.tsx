@@ -48,7 +48,7 @@ export function GroundingIntro() {
                 <div key={item.number} className="kairos-dark-card p-5">
                   <div className="flex items-center justify-between">
                     <item.icon className="size-4 text-primary" strokeWidth={1.6} />
-                    <span className="font-mono text-[10px] tracking-[0.16em] text-muted-foreground/70">
+                    <span className="font-mono text-[10px] tracking-[0.16em] text-muted-foreground">
                       {item.number}
                     </span>
                   </div>
@@ -76,7 +76,7 @@ export function GroundingIntro() {
         <ScrollReveal delay={120}>
           <div className="kairos-dark-card overflow-hidden">
           <div className="flex items-center justify-between border-b border-border px-5 py-4">
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-foreground/55">
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-foreground-secondary">
               Evidence set / decoded
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-primary">
@@ -119,7 +119,7 @@ export function GroundingIntro() {
             </div>
           </div>
 
-          <div className="border-t border-border px-5 py-3 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground/70">
+          <div className="border-t border-border px-5 py-3 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
             Illustrative evidence view · no live query is executed here
           </div>
           </div>

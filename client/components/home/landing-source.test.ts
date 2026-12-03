@@ -19,6 +19,7 @@ const globals = readFileSync(
 test("landing sections render in one continuous narrative order", () => {
   const sectionTags = [
     "<Hero",
+    "<ProductIntro",
     "<Workflow",
     "<CinematicPipeline",
     "<IntegrationsStrip",
@@ -81,29 +82,50 @@ test("landing anchors are defined exactly once", () => {
   );
 });
 
-test("hero uses a local cinematic video with a real poster fallback", () => {
+test("hero uses a local valley photograph with a theme-aware treatment", () => {
   const hero = source("hero.tsx");
 
-  assert.match(hero, /const HERO_VIDEO = "\/landing\/sunrise-beach\.mp4";/);
-  assert.match(hero, /const HERO_POSTER = "\/landing\/sunrise-beach-poster\.jpg";/);
-  assert.match(hero, /<video[\s\S]*?autoPlay[\s\S]*?muted[\s\S]*?loop[\s\S]*?playsInline[\s\S]*?preload="metadata"/);
-  assert.match(hero, /poster=\{HERO_POSTER\}/);
-  assert.match(hero, /<source src=\{HERO_VIDEO\} type="video\/mp4" \/>/);
-  assert.match(hero, /data-testid="hero-video"/);
-  assert.match(hero, /matchMedia\("\(prefers-reduced-motion: reduce\)"\)/);
-  assert.match(hero, /new IntersectionObserver/);
+  assert.match(hero, /const HERO_IMAGE = "\/landing\/valley\.jpg";/);
+  assert.match(
+    hero,
+    /<Image[\s\S]*?src=\{HERO_IMAGE\}[\s\S]*?fill[\s\S]*?preload[\s\S]*?sizes="100vw"/,
+  );
   assert.match(hero, /aria-hidden="true" className="kairos-hero-media"/);
-  assert.match(globals, /\.kairos-hero-poster,\s*\.kairos-hero-video \{[\s\S]*?object-fit: cover/);
-  assert.doesNotMatch(hero, /The evidence loop|LOOP_STEPS|Free-window credits/);
+  assert.match(hero, /className="kairos-hero-scrim"/);
+  assert.match(hero, /className="kairos-hero-warmth"/);
+  assert.match(hero, /Your knowledge\. Connected\. Intelligent\./);
+  assert.match(hero, /Turn your knowledge into <em>clarity\.<\/em>/);
+  assert.match(hero, /Get Started/);
+  assert.match(hero, /Explore Kairos/);
+  assert.match(hero, /isAuthenticated \? "\/dashboard" : "\/signup"/);
+  assert.match(hero, /href="#product"/);
+  assert.doesNotMatch(hero, /sunrise-beach|\.mp4|<video|new IntersectionObserver/);
 
-  for (const asset of [
-    "../../public/landing/sunrise-beach.mp4",
-    "../../public/landing/sunrise-beach-poster.jpg",
-  ]) {
-    const path = fileURLToPath(new URL(asset, import.meta.url));
-    assert.ok(existsSync(path), `${asset} exists`);
-    assert.ok(statSync(path).size > 0, `${asset} is not empty`);
-  }
+  assert.match(globals, /\.kairos-hero-image \{[\s\S]*?object-fit: cover/);
+  assert.match(globals, /:root:not\(\.dark\) \.kairos-hero-scrim/);
+  assert.match(globals, /\.kairos-hero-scrim \{[\s\S]*?linear-gradient/);
+
+  const asset = "../../public/landing/valley.jpg";
+  const path = fileURLToPath(new URL(asset, import.meta.url));
+  assert.ok(existsSync(path), `${asset} exists`);
+  assert.ok(statSync(path).size > 100_000, `${asset} is a real photograph`);
+  assert.ok(
+    !existsSync(
+      fileURLToPath(new URL("../../public/landing/sunrise-beach.mp4", import.meta.url)),
+    ),
+    "the previous beach video is removed",
+  );
+});
+
+test("product introduction pairs real screenshots with the product anchor", () => {
+  const intro = source("product-intro.tsx");
+
+  assert.match(intro, /id="product"/);
+  assert.match(intro, /src="\/landing\/grounded-chat\.png"/);
+  assert.match(intro, /src="\/landing\/source\.png"/);
+  assert.match(intro, /alt="Kairos chat/);
+  assert.match(intro, /from the live product/);
+  assert.doesNotMatch(intro, /testimonial|customer|% faster|trusted by/i);
 });
 
 test("footer keeps legal and support routes", () => {
@@ -264,6 +286,13 @@ test("landing surfaces and effects use shared design tokens", () => {
     "--pipeline-shadow-card:",
     "--pipeline-shadow-badge:",
     ".kairos-final-glow",
+    ".kairos-landing",
+    "--landing-ivory:",
+    "--landing-orange:",
+    "--landing-orange-text:",
+    ".kairos-hero-image",
+    ".kairos-nav-drawer",
+    ".kairos-cta-band",
   ]) {
     assert.ok(globals.includes(token), `${token} is defined in globals.css`);
   }
@@ -273,6 +302,7 @@ test("rendered landing surfaces avoid hardcoded legacy brand and fixed theme col
   const renderedSurfaces = [
     "site-nav.tsx",
     "hero.tsx",
+    "product-intro.tsx",
     "workflow.tsx",
     "cinematic-pipeline.tsx",
     "integrations-strip.tsx",

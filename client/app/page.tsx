@@ -2,6 +2,7 @@ import { getSession } from "@/features/auth/lib/auth-server";
 import {
   SiteNav,
   Hero,
+  ProductIntro,
   Workflow,
   CinematicPipeline,
   IntegrationsStrip,
@@ -15,7 +16,7 @@ import {
 } from "@/components/home";
 
 export const metadata = {
-  title: "Research with receipts",
+  title: "Kairos — Turn your knowledge into clarity",
   description:
     "Kairos turns your PDFs, pages, and transcripts into cited answers, study material, and a podcast you can interrupt.",
 };
@@ -25,11 +26,12 @@ export default async function HomePage() {
   const isAuthenticated = !!session;
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="kairos-landing flex min-h-screen flex-col bg-background text-foreground">
       <SiteNav isAuthenticated={isAuthenticated} />
 
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <Hero isAuthenticated={isAuthenticated} />
+        <ProductIntro />
         <Workflow />
         <ScrollReveal>
           <CinematicPipeline />

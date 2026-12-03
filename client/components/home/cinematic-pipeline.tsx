@@ -274,7 +274,7 @@ function StructuredLayer({ card }: { card: PipelineCardData }) {
         ))}
       </div>
       <div className="absolute bottom-3 left-4 right-4 h-px bg-editorial-border" />
-      <div className="absolute bottom-1.5 left-4 font-mono text-[8px] uppercase tracking-[0.16em] text-editorial-muted/70">
+      <div className="absolute bottom-1.5 left-4 font-mono text-[8px] uppercase tracking-[0.16em] text-editorial-muted">
         kairos://knowledge
       </div>
     </div>

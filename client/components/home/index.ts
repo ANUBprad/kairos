@@ -1,5 +1,6 @@
 export { SiteNav } from "./site-nav";
 export { Hero } from "./hero";
+export { ProductIntro } from "./product-intro";
 export { Workflow } from "./workflow";
 export { CinematicPipeline } from "./cinematic-pipeline";
 export { IntegrationsStrip } from "./integrations-strip";
