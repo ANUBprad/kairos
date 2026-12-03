@@ -88,6 +88,13 @@ export interface LearningArtifact {
   sourceIds?: string[];
   status: ArtifactStatus;
   metadata?: Record<string, unknown> | null;
+  recoveredFromArtifactId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * An artifact whose stored source binding is zero, multiple, missing, or not
+ * READY. It remains viewable but must be recovered before regeneration.
+ */
+export type LegacyArtifact = LearningArtifact;

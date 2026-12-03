@@ -24,6 +24,21 @@ export type Conversation = {
     updatedAt: string;
 };
 
+/**
+ * Pre-source-scope conversation. It remains viewable as read-only history and
+ * can only be continued by explicitly recovering it into a NEW source-bound
+ * conversation.
+ */
+export type LegacyConversation = Omit<Conversation, "sourceId"> & {
+    sourceId: null;
+    recoveredFromConversationId?: string | null;
+};
+
+export type RecoverConversationInput = {
+    sourceId: string;
+    copyUserMessages?: boolean;
+};
+
 export type ChatMessage = {
     id: string;
     conversationId: string;

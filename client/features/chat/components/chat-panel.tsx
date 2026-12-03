@@ -3,7 +3,15 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ChatMessage } from "./chat-message";
 import { ChatInput } from "./chat-input";
-import { ChatMessage as ChatMessageType, Conversation } from "../types";
+import {
+  ChatMessage as ChatMessageType,
+  Conversation,
+  LegacyConversation,
+} from "../types";
+import {
+  LegacyConversationRecoveryDialog,
+  type RecoverySourceOption,
+} from "./legacy-conversation-recovery-dialog";
 import {
   MessageSquare,
   Plus,
@@ -15,6 +23,8 @@ import {
   ChevronDown,
   Check,
   ArrowUp,
+  History,
+  ShieldAlert,
 } from "lucide-react";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import {
@@ -46,8 +56,19 @@ interface ChatPanelProps {
   webSearchEnabled: boolean;
   onToggleWebSearch: () => void;
   conversations: Conversation[];
+  legacyConversations: LegacyConversation[];
+  readySources: RecoverySourceOption[];
   currentConversationId?: string;
+  activeLegacyConversationId?: string | null;
+  isLegacyMessagesLoading?: boolean;
+  isRecoveringConversation?: boolean;
   onSelectConversation: (id: string) => void;
+  onSelectLegacyConversation: (id: string) => void;
+  onRecoverConversation: (
+    conversationId: string,
+    sourceId: string,
+    copyUserMessages: boolean,
+  ) => Promise<Conversation>;
   onDeleteConversation: (id: string) => void | Promise<void>;
   onClearConversation: (id: string) => void | Promise<void>;
 }
@@ -89,8 +110,15 @@ export function ChatPanel({
   webSearchEnabled,
   onToggleWebSearch,
   conversations,
+  legacyConversations,
+  readySources,
   currentConversationId,
+  activeLegacyConversationId,
+  isLegacyMessagesLoading = false,
+  isRecoveringConversation = false,
   onSelectConversation,
+  onSelectLegacyConversation,
+  onRecoverConversation,
   onDeleteConversation,
   onClearConversation,
 }: ChatPanelProps) {
@@ -100,6 +128,8 @@ export function ChatPanel({
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [confirmAction, setConfirmAction] = useState<ChatConfirmAction>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [recoveringLegacy, setRecoveringLegacy] =
+    useState<LegacyConversation | null>(null);
   const convMenuRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
 
@@ -156,6 +186,13 @@ export function ChatPanel({
   }, []);
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
+  const currentLegacyConv = legacyConversations.find(
+    (conversation) => conversation.id === activeLegacyConversationId,
+  );
+  const isLegacyView = Boolean(activeLegacyConversationId);
+  const hasUserMessages = messages.some(
+    (message) => message.role === "USER" || message.role === "user",
+  );
 
   return (
     <div className="relative flex h-full select-text flex-col bg-panel text-foreground">
@@ -181,6 +218,13 @@ export function ChatPanel({
             </span>
           )}
 
+          {isLegacyView && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning">
+              <ShieldAlert className="size-3" aria-hidden="true" />
+              Legacy · read only
+            </span>
+          )}
+
           {/* Conversation selector */}
           <div
             className="relative min-w-0 max-w-[200px] flex-1 sm:max-w-[240px]"
@@ -194,7 +238,11 @@ export function ChatPanel({
               className="flex w-full items-center justify-between gap-1 rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-brand-soft/70 motion-reduce:transition-none"
             >
               <span className="truncate text-left">
-                {currentConv ? currentConv.title || "Untitled Chat" : "+ New Conversation"}
+                {currentLegacyConv
+                  ? currentLegacyConv.title || "Legacy conversation"
+                  : currentConv
+                    ? currentConv.title || "Untitled Chat"
+                    : "+ New Conversation"}
               </span>
               <ChevronDown
                 className={cn(
@@ -215,7 +263,7 @@ export function ChatPanel({
                   }}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
-                    !currentConversationId
+                    !currentConversationId && !isLegacyView
                       ? "bg-brand-soft font-semibold text-brand"
                       : "text-foreground hover:bg-brand-quiet",
                   )}
@@ -268,6 +316,44 @@ export function ChatPanel({
                     })}
                   </div>
                 )}
+
+                {legacyConversations.length > 0 && (
+                  <div className="space-y-0.5 border-t border-border pt-1">
+                    <p className="px-2 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-warning">
+                      Legacy history · read only
+                    </p>
+                    <div className="max-h-40 space-y-0.5 overflow-y-auto">
+                      {legacyConversations.map((conversation) => {
+                        const isActive =
+                          conversation.id === activeLegacyConversationId;
+                        return (
+                          <button
+                            key={conversation.id}
+                            type="button"
+                            onClick={() => {
+                              setIsConvMenuOpen(false);
+                              onSelectLegacyConversation(conversation.id);
+                            }}
+                            className={cn(
+                              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors motion-reduce:transition-none",
+                              isActive
+                                ? "bg-warning/10 font-semibold text-warning"
+                                : "text-muted-foreground hover:bg-warning/10 hover:text-warning",
+                            )}
+                          >
+                            <History className="size-3 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 truncate text-xs">
+                              {conversation.title || "Untitled legacy chat"}
+                            </span>
+                            {isActive && (
+                              <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -275,7 +361,8 @@ export function ChatPanel({
 
         {/* Header actions */}
         <div className="flex shrink-0 items-center gap-1.5">
-          {(currentConversationId || messages.length > 0) && (
+          {!isLegacyView &&
+            (currentConversationId || messages.length > 0) && (
             <button
               type="button"
               onClick={() => setConfirmAction("clear")}
@@ -307,7 +394,58 @@ export function ChatPanel({
           onScroll={handleScroll}
           className="custom-scrollbar flex-1 space-y-3 overflow-y-auto p-3 sm:p-4"
         >
+          {isLegacyView && (
+            <div
+              role="status"
+              className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-left text-[11px] text-warning"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold">Legacy conversation · read only</p>
+                  <p className="mt-0.5 leading-relaxed text-warning/90">
+                    This history predates single-document isolation, so it
+                    cannot be continued in place. Recover it into a new
+                    conversation with one READY source.
+                  </p>
+                </div>
+                {currentLegacyConv && (
+                  <button
+                    type="button"
+                    onClick={() => setRecoveringLegacy(currentLegacyConv)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-warning/30 bg-surface px-2 py-1 font-medium text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+                  >
+                    <ShieldAlert className="size-3" aria-hidden="true" />
+                    <span>Recover</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {messages.length === 0 ? (
+            isLegacyView ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-3 py-8 text-center">
+                {isLegacyMessagesLoading ? (
+                  <>
+                    <span className="kairos-eyebrow">Loading legacy history</span>
+                    <p className="text-[11px] text-muted-foreground">
+                      Reading the preserved transcript…
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <History className="size-5 text-warning" aria-hidden="true" />
+                    <p className="text-xs font-semibold text-foreground">
+                      No messages in this legacy conversation
+                    </p>
+                    <p className="max-w-sm text-[11px] text-muted-foreground">
+                      The record is preserved as-is. Recover it only if you
+                      want a new conversation grounded in one selected source.
+                    </p>
+                  </>
+                )}
+              </div>
+            ) : (
             <div className="mx-auto flex h-full max-w-md flex-col items-center justify-center gap-3 px-2 py-6 text-center">
               <KairosLogo size={36} showText={false} iconClassName="text-brand" />
 
@@ -378,6 +516,7 @@ export function ChatPanel({
                 ))}
               </div>
             </div>
+            )
           ) : (
             messages.map((message, index) => (
               <ChatMessage
@@ -405,16 +544,52 @@ export function ChatPanel({
         )}
       </div>
 
-      <ChatInput
-        workspaceId={workspaceId}
-        onSendMessage={onSendMessage}
-        onStopStreaming={onStopStreaming}
-        isStreaming={isStreaming}
-        activeSourceId={activeSourceId}
-        activeSourceTitle={activeSourceTitle}
-        webSearchEnabled={webSearchEnabled}
-        onToggleWebSearch={onToggleWebSearch}
-      />
+      {isLegacyView ? (
+        <div className="border-t border-border bg-panel px-3 py-3 sm:px-4 sm:py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-[11px] text-warning">
+            <div>
+              <p className="font-semibold">Read-only legacy history</p>
+              <p className="mt-0.5 text-warning/90">
+                Continue in a new source-bound conversation. The original
+                record is preserved.
+              </p>
+            </div>
+            {currentLegacyConv && (
+              <button
+                type="button"
+                onClick={() => setRecoveringLegacy(currentLegacyConv)}
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-warning/40 bg-surface px-3 text-xs font-semibold text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+              >
+                <ShieldAlert className="size-3.5" aria-hidden="true" />
+                Recover conversation
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <ChatInput
+          workspaceId={workspaceId}
+          onSendMessage={onSendMessage}
+          onStopStreaming={onStopStreaming}
+          isStreaming={isStreaming}
+          activeSourceId={activeSourceId}
+          activeSourceTitle={activeSourceTitle}
+          webSearchEnabled={webSearchEnabled}
+          onToggleWebSearch={onToggleWebSearch}
+        />
+      )}
+
+      {recoveringLegacy && (
+        <LegacyConversationRecoveryDialog
+          workspaceId={workspaceId}
+          conversation={recoveringLegacy}
+          readySources={readySources}
+          hasUserMessages={hasUserMessages}
+          isSubmitting={isRecoveringConversation}
+          onClose={() => setRecoveringLegacy(null)}
+          onRecover={onRecoverConversation}
+        />
+      )}
 
       <AlertDialog
         open={confirmAction !== null}

@@ -1,17 +1,23 @@
 "use client";
 
-import React, { use } from "react";
+import React, { use, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, ArrowLeft, ShieldAlert, Sparkles } from "lucide-react";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import { ThemeLoader } from "@/components/ui/theme-loader";
-import { useArtifacts } from "@/features/learn";
+import {
+  LegacyArtifactRecoveryDialog,
+  useArtifacts,
+} from "@/features/learn";
+import { useSources } from "@/features/sources";
 import { FlashcardsViewer } from "@/features/learn/components/flashcards-viewer";
 import { QuizViewer } from "@/features/learn/components/quiz-viewer";
 import { MindmapViewer } from "@/features/learn/components/mindmap-viewer";
 import { TakeawaysViewer } from "@/features/learn/components/takeaways-viewer";
 import { SummaryViewer } from "@/features/learn/components/summary-viewer";
 import { PodcastViewer } from "@/features/learn/components/podcast-viewer";
+import { selectedSourceStorageKey } from "@/features/workspaces/lib/source-selection";
 import { formatDate } from "@/lib/utils";
 
 interface FullscreenArtifactPageProps {
@@ -25,9 +31,44 @@ export default function FullscreenArtifactPage({
   params,
 }: FullscreenArtifactPageProps) {
   const { workspaceId, artifactId } = use(params);
-  const { artifacts, isLoading } = useArtifacts(workspaceId);
+  const router = useRouter();
+  const {
+    artifacts,
+    legacyArtifacts,
+    recoverArtifact,
+    isRecovering,
+    recoveringArtifactId,
+    isLoading,
+  } = useArtifacts(workspaceId);
+  const sourcesQuery = useSources(workspaceId);
+  const [showRecovery, setShowRecovery] = useState(false);
+
+  // Recovery creates a different artifact in the explicitly selected source.
+  // Persist that source and open the new artifact; the legacy row is untouched.
+  const recoverIntoSource = async (legacyId: string, sourceId: string) => {
+    const recovered = await recoverArtifact({
+      artifactId: legacyId,
+      sourceId,
+    });
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(
+          selectedSourceStorageKey(workspaceId),
+          JSON.stringify(sourceId),
+        );
+      } catch {}
+    }
+    router.push(
+      `/workspace/${workspaceId}/learn/${encodeURIComponent(recovered.id)}`,
+    );
+    return recovered;
+  };
 
   const artifact = artifacts.find((a) => a.id === artifactId);
+  const legacyArtifact = legacyArtifacts.find((a) => a.id === artifactId);
+  const recoverySources = (sourcesQuery.data || [])
+    .filter((source) => source.status === "READY")
+    .map((source) => ({ id: source.id, title: source.title }));
 
   if (isLoading) {
     return (
@@ -112,6 +153,34 @@ export default function FullscreenArtifactPage({
           </div>
         </div>
 
+        {legacyArtifact && (
+          <div
+            role="status"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning"
+          >
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <ShieldAlert className="size-3.5" aria-hidden="true" />
+                Legacy artifact · read only
+              </p>
+              <p className="mt-1 leading-relaxed text-warning/90">
+                Its original document context is ambiguous, so regeneration is
+                blocked. The preserved content stays viewable. Recovery creates
+                a NEW artifact from one READY source without copying old
+                content or citations.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRecovery(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-warning/40 bg-surface px-3 py-1.5 font-semibold text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+            >
+              <ShieldAlert className="size-3.5" aria-hidden="true" />
+              Recover artifact
+            </button>
+          </div>
+        )}
+
         <div className="kairos-panel p-4 sm:p-6">
           {artifact.type === "FLASHCARDS" && artifact.content?.cards && (
             <FlashcardsViewer cards={artifact.content.cards} />
@@ -140,6 +209,18 @@ export default function FullscreenArtifactPage({
           )}
         </div>
       </main>
+
+      {showRecovery && legacyArtifact && (
+        <LegacyArtifactRecoveryDialog
+          artifact={legacyArtifact}
+          readySources={recoverySources}
+          isSubmitting={
+            isRecovering && recoveringArtifactId === legacyArtifact.id
+          }
+          onClose={() => setShowRecovery(false)}
+          onRecover={recoverIntoSource}
+        />
+      )}
     </div>
   );
 }

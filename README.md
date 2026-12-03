@@ -138,10 +138,22 @@ npm run typecheck --prefix server
 npm run test:unit --prefix server
 npm run test:integration --prefix server
 npm run build --prefix server
+npm run lint --prefix client
 npm run build --prefix client
+npm run eval:live-chat --prefix server
 ```
 
 Integration tests require an isolated disposable PostgreSQL database through `TEST_DATABASE_URL`. Never point test commands at a shared or production database.
+
+`eval:live-chat` is a live certification against the real Groq streaming API, real Ollama embeddings, a real Pinecone test namespace, and a disposable PostgreSQL database. It requires `CHAT_PROVIDER=groq`, `GROQ_API_KEY`, `EMBEDDING_PROVIDER=ollama`, `OLLAMA_BASE_URL`, `PINECONE_API_KEY`, and a test-safe `PINECONE_INDEX`. It creates and removes synthetic users, workspaces, sources, and only the matching Pinecone namespace. It is not a substitute for the unit and integration suites.
+
+## Source scoping and recovery
+
+Chat and learning artifacts are grounded in exactly one explicitly selected source. Requests must send one scalar `sourceId`; legacy plural payloads and multi-source requests are rejected. Retrieval, prompts, citations, generation, and retries all resolve the same source.
+
+Conversations and artifacts created before source scoping remain viewable as read-only legacy records. They are never silently rebound. Recovery is an explicit flow that requires one `READY` source, creates a NEW source-bound record, preserves the old record unchanged, and never copies old assistant evidence, content, or citations. Artifact recovery reuses the existing charge, quota, and durable-job path, so repeated recovery does not double-charge.
+
+See [Source scoping, streaming, and legacy recovery](SOURCE_SCOPING_AND_RECOVERY.md) for the request contract, adaptive System 1/System 2 routing, streaming failure rules, and live certification prerequisites.
 
 ## Project layout
 
@@ -163,6 +175,7 @@ kairos/
 - [Staging security test plan](STAGING_SECURITY_TESTS.md)
 - [Integration and payment security](INTEGRATION_SECURITY.md)
 - [Background job recovery](BACKGROUND_JOB_RECOVERY.md)
+- [Source scoping, streaming, and legacy recovery](SOURCE_SCOPING_AND_RECOVERY.md)
 - [Operations runbook](OPERATIONS_RUNBOOK.md)
 - [Monitoring and alerting](MONITORING_AND_ALERTING.md)
 - [Database migrations and rollback](MIGRATION_AND_ROLLBACK.md)

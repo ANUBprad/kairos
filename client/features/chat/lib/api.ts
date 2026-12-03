@@ -1,8 +1,48 @@
 import { apiFetch } from "@/shared/lib/api";
-import type { ChatMessage, Conversation } from "./types";
+import type {
+    ChatMessage,
+    Conversation,
+    LegacyConversation,
+    RecoverConversationInput,
+} from "./types";
 
 function sourceScopeQuery(sourceId: string): string {
     return `?sourceId=${encodeURIComponent(sourceId)}`;
+}
+
+/** Lists read-only conversations created before source scoping. */
+export function listLegacyConversations(workspaceId: string) {
+    return apiFetch<LegacyConversation[]>(
+        `/api/workspaces/${workspaceId}/conversations/legacy`,
+    );
+}
+
+/** Reads a legacy conversation's messages without supplying a source scope. */
+export function listLegacyConversationMessages(
+    workspaceId: string,
+    conversationId: string,
+) {
+    return apiFetch<ChatMessage[]>(
+        `/api/workspaces/${workspaceId}/conversations/legacy/${conversationId}/messages`,
+    );
+}
+
+/**
+ * Creates a NEW source-bound conversation. The server never rebinds the
+ * legacy record and never carries assistant evidence into the new scope.
+ */
+export function recoverConversation(
+    workspaceId: string,
+    conversationId: string,
+    input: RecoverConversationInput,
+) {
+    return apiFetch<Conversation>(
+        `/api/workspaces/${workspaceId}/conversations/${conversationId}/recover`,
+        {
+            method: "POST",
+            body: JSON.stringify(input),
+        },
+    );
 }
 
 export function listConversations(workspaceId: string, sourceId: string) {

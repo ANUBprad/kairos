@@ -3,7 +3,12 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { ChatCitation, ChatMessage, Conversation } from "../types";
+import { ChatCitation, ChatMessage, Conversation, LegacyConversation } from "../types";
+import {
+  listLegacyConversationMessages,
+  listLegacyConversations,
+  recoverConversation,
+} from "../lib/api";
 import { useChatPreferences } from "../stores/chat-preferences";
 import { useUpgradeModal } from "@/features/billing";
 
@@ -18,6 +23,9 @@ export function useChat(
   const [currentConversationId, setCurrentConversationId] = useState<string | undefined>(
     undefined
   );
+  const [activeLegacyConversationId, setActiveLegacyConversationId] = useState<
+    string | null
+  >(null);
   const currentConversationIdRef = useRef<string | undefined>(undefined);
   const abortControllerRef = useRef<AbortController | null>(null);
   const scopeRef = useRef(`${workspaceId}:${activeSourceId ?? ""}`);
@@ -49,6 +57,35 @@ export function useChat(
       return Array.isArray(res) ? res : [];
     },
     enabled: !!workspaceId && !!activeSourceId,
+  });
+
+  // Legacy conversations are intentionally workspace-level and read-only. They
+  // never become a source-scoped chat target without an explicit recovery.
+  const legacyConversationsQuery = useQuery({
+    queryKey: ["legacy-conversations", workspaceId],
+    queryFn: async () => {
+      if (!workspaceId) return [];
+      const res = await listLegacyConversations(workspaceId);
+      return Array.isArray(res) ? res : [];
+    },
+    enabled: !!workspaceId,
+  });
+
+  const legacyMessagesQuery = useQuery({
+    queryKey: [
+      "legacy-messages",
+      workspaceId,
+      activeLegacyConversationId,
+    ],
+    queryFn: async () => {
+      if (!workspaceId || !activeLegacyConversationId) return [];
+      const res = await listLegacyConversationMessages(
+        workspaceId,
+        activeLegacyConversationId,
+      );
+      return Array.isArray(res) ? res : [];
+    },
+    enabled: !!workspaceId && !!activeLegacyConversationId,
   });
 
   // Load messages for current conversation if selected
@@ -95,6 +132,7 @@ export function useChat(
     }
     currentConversationIdRef.current = undefined;
     setCurrentConversationId(undefined);
+    setActiveLegacyConversationId(null);
     setMessages([]);
     setIsStreaming(false);
 
@@ -136,6 +174,30 @@ export function useChat(
       }
       queryClient.invalidateQueries({
         queryKey: ["messages", workspaceId],
+      });
+    },
+  });
+
+  const recoverLegacyConversationMutation = useMutation({
+    mutationFn: async ({
+      conversationId,
+      sourceId,
+      copyUserMessages,
+    }: {
+      conversationId: string;
+      sourceId: string;
+      copyUserMessages: boolean;
+    }) =>
+      recoverConversation(workspaceId, conversationId, {
+        sourceId,
+        copyUserMessages,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["legacy-conversations", workspaceId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["conversations", workspaceId],
       });
     },
   });
@@ -440,6 +502,7 @@ export function useChat(
     }
     currentConversationIdRef.current = undefined;
     setCurrentConversationId(undefined);
+    setActiveLegacyConversationId(null);
     setMessages([]);
   }, []);
 
@@ -448,12 +511,48 @@ export function useChat(
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    setActiveLegacyConversationId(null);
     currentConversationIdRef.current = id;
     setCurrentConversationId(id);
     if (!id) {
       setMessages([]);
     }
   }, []);
+
+  const selectLegacyConversation = useCallback((id: string) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    currentConversationIdRef.current = undefined;
+    setCurrentConversationId(undefined);
+    setMessages([]);
+    setActiveLegacyConversationId(id);
+  }, []);
+
+  const recoverLegacyConversation = useCallback(
+    async (
+      conversationId: string,
+      sourceId: string,
+      copyUserMessages: boolean,
+    ): Promise<Conversation> => {
+      const recovered = await recoverLegacyConversationMutation.mutateAsync({
+        conversationId,
+        sourceId,
+        copyUserMessages,
+      });
+      // The parent switches to the recovered source. That source-scope change
+      // intentionally resets chat state, so do not select the new conversation
+      // here: it will appear in the selected source's history once the scope
+      // settles.
+      setActiveLegacyConversationId(null);
+      currentConversationIdRef.current = undefined;
+      setCurrentConversationId(undefined);
+      setMessages([]);
+      return recovered;
+    },
+    [recoverLegacyConversationMutation],
+  );
 
   return {
     messages,
@@ -464,6 +563,15 @@ export function useChat(
     webSearchEnabled,
     setWebSearchEnabled,
     conversations: conversationsQuery.data || [],
+    legacyConversations: (legacyConversationsQuery.data ||
+      []) as LegacyConversation[],
+    legacyMessages: legacyMessagesQuery.data || [],
+    activeLegacyConversationId,
+    isLegacyMessagesLoading: legacyMessagesQuery.isLoading,
+    selectLegacyConversation,
+    recoverLegacyConversation,
+    isRecoveringLegacyConversation:
+      recoverLegacyConversationMutation.isPending,
     currentConversationId,
     setCurrentConversationId: selectConversation,
     deleteConversation: (convId: string) =>

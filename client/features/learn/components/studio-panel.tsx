@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { LearningArtifact, ArtifactType } from "../types";
+import { LearningArtifact, LegacyArtifact, ArtifactType } from "../types";
 import { ArtifactModal } from "./artifact-modal";
+import {
+  LegacyArtifactRecoveryDialog,
+  type RecoverySourceOption,
+} from "./legacy-artifact-recovery-dialog";
 import {
   Trash2,
   ChevronRight,
@@ -13,6 +17,7 @@ import {
   FileText,
   RefreshCw,
   Sparkles,
+  ShieldAlert,
 } from "lucide-react";
 import { AudioLinesIcon } from "@/components/ui/audio-lines";
 import {
@@ -36,12 +41,17 @@ import { cn, formatDate } from "@/lib/utils";
 
 interface StudioPanelProps {
   artifacts: LearningArtifact[];
+  legacyArtifacts: LegacyArtifact[];
+  recoverySources: RecoverySourceOption[];
   onCreateArtifact: (type: ArtifactType) => Promise<unknown>;
   onDeleteArtifact: (id: string) => Promise<unknown>;
   onRetryArtifact?: (id: string) => Promise<unknown>;
+  onRecoverArtifact: (artifactId: string, sourceId: string) => Promise<unknown>;
   isCreating: boolean;
   isRetrying?: boolean;
+  isRecovering?: boolean;
   retryingArtifactId?: string;
+  recoveringArtifactId?: string;
   activeSourceId: string | null;
   activeSourceTitle?: string | null;
 }
@@ -150,12 +160,17 @@ function formatArtifactType(type: ArtifactType) {
 
 export function StudioPanel({
   artifacts,
+  legacyArtifacts,
+  recoverySources,
   onCreateArtifact,
   onDeleteArtifact,
   onRetryArtifact,
+  onRecoverArtifact,
   isCreating,
   isRetrying = false,
+  isRecovering = false,
   retryingArtifactId,
+  recoveringArtifactId,
   activeSourceId,
   activeSourceTitle,
 }: StudioPanelProps) {
@@ -170,6 +185,8 @@ export function StudioPanel({
   const [selectedArtifact, setSelectedArtifact] = useState<LearningArtifact | null>(null);
   const [generatingType, setGeneratingType] = useState<ArtifactType | null>(null);
   const [hoveredTool, setHoveredTool] = useState<ArtifactType | null>(null);
+  const [recoveringLegacyArtifact, setRecoveringLegacyArtifact] =
+    useState<LegacyArtifact | null>(null);
 
   const handleCreate = async (type: ArtifactType) => {
     const requiredCredits = getArtifactCreditCost(type);
@@ -414,6 +431,77 @@ export function StudioPanel({
         </div>
 
 
+        {/* Legacy artifacts stay viewable but cannot be regenerated in place. */}
+        {legacyArtifacts.length > 0 && (
+          <div className="space-y-3 rounded-2xl border border-warning/30 bg-warning/10 p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="kairos-eyebrow text-warning">
+                  Legacy · recovery required
+                </p>
+                <h3 className="kairos-section-title mt-1 text-sm">
+                  Historical artifacts
+                </h3>
+                <p className="mt-1 text-[10px] leading-relaxed text-warning/90">
+                  Their original document context is ambiguous. View them as-is,
+                  or create a new artifact from one READY source.
+                </p>
+              </div>
+              <span className="kairos-tag border-warning/30 bg-surface font-mono text-warning">
+                {legacyArtifacts.length}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {legacyArtifacts.map((artifact) => {
+                const isThisRecovering =
+                  isRecovering && recoveringArtifactId === artifact.id;
+                return (
+                  <div
+                    key={artifact.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-surface px-3 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-brand-quiet text-primary">
+                        {getTypeIcon(artifact.type)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-foreground">
+                          {artifact.title}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                          {formatArtifactType(artifact.type)} ·{" "}
+                          {formatDate(artifact.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedArtifact(artifact)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[10px] font-medium text-foreground transition-colors hover:bg-brand-quiet motion-reduce:transition-none"
+                      >
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecoveringLegacyArtifact(artifact)}
+                        disabled={isThisRecovering}
+                        title="Recover into a new artifact"
+                        className="inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-[10px] font-semibold text-warning transition-colors hover:bg-warning/15 disabled:opacity-50 motion-reduce:transition-none"
+                      >
+                        <ShieldAlert className="size-3" aria-hidden="true" />
+                        {isThisRecovering ? "Creating…" : "Recover"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Artifacts History List */}
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between gap-3">
@@ -588,6 +676,18 @@ export function StudioPanel({
         </div>
       </div>
 
+
+      {recoveringLegacyArtifact && (
+        <LegacyArtifactRecoveryDialog
+          artifact={recoveringLegacyArtifact}
+          readySources={recoverySources}
+          isSubmitting={
+            isRecovering && recoveringArtifactId === recoveringLegacyArtifact.id
+          }
+          onClose={() => setRecoveringLegacyArtifact(null)}
+          onRecover={onRecoverArtifact}
+        />
+      )}
 
       {/* Artifact Full Modal Viewer */}
       <ArtifactModal

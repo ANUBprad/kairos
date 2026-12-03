@@ -6,8 +6,12 @@ import {
     deleteConversation,
     listConversationMessages,
     listConversations,
+    listLegacyConversationMessages,
+    listLegacyConversations,
     parseCitations,
+    recoverConversation,
 } from "../lib/api";
+import type { RecoverConversationInput } from "../lib/types";
 
 export function chatKeys(workspaceId: string) {
     return {
@@ -16,7 +20,56 @@ export function chatKeys(workspaceId: string) {
             ["chat", workspaceId, "conversations", sourceId] as const,
         messages: (sourceId: string | null, conversationId: string) =>
             ["chat", workspaceId, "messages", sourceId, conversationId] as const,
+        legacy: () => ["chat", workspaceId, "legacy"] as const,
+        legacyMessages: (conversationId: string) =>
+            ["chat", workspaceId, "legacy", "messages", conversationId] as const,
     };
+}
+
+/** Read-only history for conversations created before source scoping. */
+export function useLegacyConversations(workspaceId: string) {
+    return useQuery({
+        queryKey: chatKeys(workspaceId).legacy(),
+        queryFn: () => listLegacyConversations(workspaceId),
+        enabled: Boolean(workspaceId),
+    });
+}
+
+export function useLegacyConversationMessages(
+    workspaceId: string,
+    conversationId: string | null,
+) {
+    return useQuery({
+        queryKey: chatKeys(workspaceId).legacyMessages(
+            conversationId ?? "none",
+        ),
+        queryFn: () =>
+            conversationId
+                ? listLegacyConversationMessages(workspaceId, conversationId)
+                : Promise.resolve([]),
+        enabled: Boolean(workspaceId) && Boolean(conversationId),
+    });
+}
+
+/** Creates a NEW source-bound conversation from a legacy read-only record. */
+export function useRecoverConversation(workspaceId: string) {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({
+            conversationId,
+            ...input
+        }: RecoverConversationInput & { conversationId: string }) =>
+            recoverConversation(workspaceId, conversationId, input),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: chatKeys(workspaceId).all,
+            });
+            void queryClient.invalidateQueries({
+                queryKey: ["conversations", workspaceId],
+            });
+        },
+    });
 }
 
 export function useConversations(

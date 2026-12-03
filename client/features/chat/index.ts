@@ -6,6 +6,7 @@ export * from "./hooks/use-conversations";
 export * from "./hooks/use-chat";
 export * from "./stores/chat-preferences";
 export * from "./components/chat-panel";
+export * from "./components/legacy-conversation-recovery-dialog";
 export { ChatMessage as ChatMessageCard } from "./components/chat-message";
 export * from "./components/chat-input";
 export * from "./components/citation-badge";

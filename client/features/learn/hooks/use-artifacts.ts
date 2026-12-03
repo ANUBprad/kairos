@@ -2,8 +2,28 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { LearningArtifact, ArtifactType } from "../types";
+import {
+  LearningArtifact,
+  ArtifactType,
+  LegacyArtifact,
+} from "../types";
 import { useUpgradeModal } from "@/features/billing";
+
+function handleArtifactLimitError(error: Error) {
+  if (
+    error.message?.includes("limit") ||
+    error.message?.includes("Free tier") ||
+    error.message?.includes("plan limit") ||
+    error.message?.includes("403")
+  ) {
+    useUpgradeModal.getState().openUpgradeModal({
+      reason:
+        error.message ||
+        "Artifact limit reached. Upgrade your plan for more learning artifacts.",
+      limitType: "artifacts",
+    });
+  }
+}
 
 function artifactSourceIds(artifact: LearningArtifact): string[] {
   const ids = new Set<string>();
@@ -61,6 +81,21 @@ export function useArtifacts(
     retry: 2,
   });
 
+  // Legacy artifacts are workspace-level because their stored source binding
+  // is ambiguous. They are view-only until explicitly recovered.
+  const legacyArtifactsQuery = useQuery({
+    queryKey: ["artifacts", workspaceId, "legacy"],
+    queryFn: async () => {
+      if (!workspaceId) return [];
+      const res = await apiClient<LegacyArtifact[] | { data: LegacyArtifact[] }>(
+        `/api/workspaces/${workspaceId}/artifacts/legacy`,
+      );
+      return Array.isArray(res) ? res : res.data || [];
+    },
+    enabled: !!workspaceId,
+    retry: 2,
+  });
+
   const createArtifactMutation = useMutation({
     mutationFn: async ({
       type,
@@ -86,20 +121,7 @@ export function useArtifacts(
       queryClient.invalidateQueries({ queryKey: ["artifacts", workspaceId] });
       queryClient.invalidateQueries({ queryKey: ["user-usage"] });
     },
-    onError: (error: Error) => {
-      if (
-        error.message?.includes("limit") ||
-        error.message?.includes("Free tier") ||
-        error.message?.includes("plan limit") ||
-        error.message?.includes("403")
-      ) {
-        useUpgradeModal.getState().openUpgradeModal({
-          reason: error.message || "Artifact limit reached. Upgrade your plan for more learning artifacts.",
-          limitType: "artifacts",
-        });
-      }
-    },
-
+    onError: handleArtifactLimitError,
   });
 
 
@@ -131,9 +153,37 @@ export function useArtifacts(
     },
   });
 
+  // A legacy artifact always recovers into a NEW artifact. The server owns the
+  // single-source validation, charge, and durable job; the client only sends
+  // the explicitly selected source.
+  const recoverArtifactMutation = useMutation({
+    mutationFn: async ({
+      artifactId,
+      sourceId,
+    }: {
+      artifactId: string;
+      sourceId: string;
+    }) => {
+      return await apiClient<LearningArtifact>(
+        `/api/workspaces/${workspaceId}/artifacts/${artifactId}/recover`,
+        {
+          method: "POST",
+          body: JSON.stringify({ sourceId }),
+        },
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["artifacts", workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ["user-usage"] });
+    },
+    onError: handleArtifactLimitError,
+  });
+
   return {
     artifacts: artifactsQuery.data || [],
+    legacyArtifacts: legacyArtifactsQuery.data || [],
     isLoading: artifactsQuery.isLoading,
+    isLegacyLoading: legacyArtifactsQuery.isLoading,
     isError: artifactsQuery.isError,
     error: artifactsQuery.error,
     refetch: artifactsQuery.refetch,
@@ -144,5 +194,8 @@ export function useArtifacts(
     retryArtifact: retryArtifactMutation.mutateAsync,
     isRetrying: retryArtifactMutation.isPending,
     retryingArtifactId: retryArtifactMutation.variables,
+    recoverArtifact: recoverArtifactMutation.mutateAsync,
+    isRecovering: recoverArtifactMutation.isPending,
+    recoveringArtifactId: recoverArtifactMutation.variables?.artifactId,
   };
 }

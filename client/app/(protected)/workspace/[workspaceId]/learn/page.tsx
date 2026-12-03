@@ -89,18 +89,42 @@ export default function WorkspaceLearnPage({
 
   const {
     artifacts,
+    legacyArtifacts,
     createArtifact,
     deleteArtifact,
     retryArtifact,
+    recoverArtifact,
     isCreating,
     isRetrying,
+    isRecovering,
     retryingArtifactId,
+    recoveringArtifactId,
     isLoading,
     isError,
     error,
   } = useArtifacts(workspaceId, activeSourceId);
 
   const hasActiveSource = Boolean(activeSourceId);
+  const recoverySources = sources
+    .filter((source) => source.status === "READY")
+    .map((source) => ({ id: source.id, title: source.title }));
+
+  // The recovered artifact is bound to the source the user explicitly chose.
+  // Switch this studio to that source so the new artifact is visible there
+  // without silently binding the old artifact or changing its stored scope.
+  const recoverArtifactIntoSource = async (
+    artifactId: string,
+    sourceId: string,
+  ) => {
+    const recovered = await recoverArtifact({ artifactId, sourceId });
+    setActiveSourceId(sourceId);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(sourceId));
+      } catch {}
+    }
+    return recovered;
+  };
 
   return (
     <div className="kairos-aurora min-h-screen bg-background text-foreground">
@@ -213,14 +237,19 @@ export default function WorkspaceLearnPage({
         <div className="kairos-panel overflow-hidden">
           <StudioPanel
             artifacts={artifacts}
+            legacyArtifacts={legacyArtifacts}
+            recoverySources={recoverySources}
             activeSourceId={activeSourceId}
             activeSourceTitle={activeSource?.title ?? null}
             onCreateArtifact={(type) => createArtifact({ type })}
             onDeleteArtifact={deleteArtifact}
             onRetryArtifact={retryArtifact}
+            onRecoverArtifact={recoverArtifactIntoSource}
             isCreating={isCreating}
             isRetrying={isRetrying}
+            isRecovering={isRecovering}
             retryingArtifactId={retryingArtifactId}
+            recoveringArtifactId={recoveringArtifactId}
           />
         </div>
       </main>

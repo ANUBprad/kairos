@@ -62,6 +62,13 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
     () => new Set(readySourceIds),
     [readySourceIds],
   );
+  const recoverySources = useMemo(
+    () =>
+      sources
+        .filter((source) => source.status === "READY")
+        .map((source) => ({ id: source.id, title: source.title })),
+    [sources],
+  );
   const storageKey = useMemo(
     () => selectedSourceStorageKey(workspaceId),
     [workspaceId],
@@ -177,6 +184,13 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
     webSearchEnabled,
     setWebSearchEnabled,
     conversations,
+    legacyConversations,
+    legacyMessages,
+    activeLegacyConversationId,
+    isLegacyMessagesLoading,
+    selectLegacyConversation,
+    recoverLegacyConversation,
+    isRecoveringLegacyConversation,
     currentConversationId,
     setCurrentConversationId,
     deleteConversation,
@@ -185,13 +199,50 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
 
   const {
     artifacts,
+    legacyArtifacts,
     createArtifact,
     deleteArtifact,
     retryArtifact,
+    recoverArtifact,
     isCreating: isArtifactCreating,
     isRetrying: isArtifactRetrying,
+    isRecovering: isArtifactRecovering,
     retryingArtifactId,
+    recoveringArtifactId,
   } = useArtifacts(workspaceId, scopedActiveSourceId);
+
+  const displayedMessages = activeLegacyConversationId
+    ? legacyMessages
+    : messages;
+
+  const recoverConversationIntoSource = useCallback(
+    async (
+      conversationId: string,
+      sourceId: string,
+      copyUserMessages: boolean,
+    ) => {
+      const recovered = await recoverLegacyConversation(
+        conversationId,
+        sourceId,
+        copyUserMessages,
+      );
+      applyActiveSourceId(sourceId);
+      return recovered;
+    },
+    [applyActiveSourceId, recoverLegacyConversation],
+  );
+
+  const recoverArtifactIntoSource = useCallback(
+    async (artifactId: string, sourceId: string) => {
+      const recovered = await recoverArtifact({ artifactId, sourceId });
+      // The recovered artifact belongs to the explicitly selected source.
+      // Switch to it so the new artifact is visible without rebinding the old
+      // legacy artifact or changing its stored scope.
+      applyActiveSourceId(sourceId);
+      return recovered;
+    },
+    [applyActiveSourceId, recoverArtifact],
+  );
 
   const mobileTabClass = (tab: MobileTab) =>
     cn(
@@ -252,7 +303,7 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
           <ResizablePanel defaultSize="52%" minSize="30%">
             <ChatPanel
               workspaceId={workspaceId}
-              messages={messages}
+              messages={displayedMessages}
               isStreaming={isStreaming}
               onSendMessage={sendMessage}
               onStopStreaming={stopStreaming}
@@ -262,8 +313,15 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
               webSearchEnabled={webSearchEnabled}
               onToggleWebSearch={() => setWebSearchEnabled(!webSearchEnabled)}
               conversations={conversations}
+              legacyConversations={legacyConversations}
+              readySources={recoverySources}
               currentConversationId={currentConversationId}
+              activeLegacyConversationId={activeLegacyConversationId}
+              isLegacyMessagesLoading={isLegacyMessagesLoading}
+              isRecoveringConversation={isRecoveringLegacyConversation}
               onSelectConversation={(id) => setCurrentConversationId(id || undefined)}
+              onSelectLegacyConversation={selectLegacyConversation}
+              onRecoverConversation={recoverConversationIntoSource}
               onDeleteConversation={deleteConversation}
               onClearConversation={clearConversation}
             />
@@ -281,14 +339,19 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
           >
             <StudioPanel
               artifacts={artifacts}
+              legacyArtifacts={legacyArtifacts}
+              recoverySources={recoverySources}
               activeSourceId={scopedActiveSourceId}
               activeSourceTitle={activeSource?.title ?? null}
               onCreateArtifact={(type) => createArtifact({ type })}
               onDeleteArtifact={deleteArtifact}
               onRetryArtifact={retryArtifact}
+              onRecoverArtifact={recoverArtifactIntoSource}
               isCreating={isArtifactCreating}
               isRetrying={isArtifactRetrying}
+              isRecovering={isArtifactRecovering}
               retryingArtifactId={retryingArtifactId}
+              recoveringArtifactId={recoveringArtifactId}
             />
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -319,7 +382,7 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
             {mobileTab === "chat" && (
               <ChatPanel
                 workspaceId={workspaceId}
-                messages={messages}
+                messages={displayedMessages}
                 isStreaming={isStreaming}
                 onSendMessage={sendMessage}
                 onStopStreaming={stopStreaming}
@@ -330,8 +393,15 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
                 webSearchEnabled={webSearchEnabled}
                 onToggleWebSearch={() => setWebSearchEnabled(!webSearchEnabled)}
                 conversations={conversations}
+                legacyConversations={legacyConversations}
+                readySources={recoverySources}
                 currentConversationId={currentConversationId}
+                activeLegacyConversationId={activeLegacyConversationId}
+                isLegacyMessagesLoading={isLegacyMessagesLoading}
+                isRecoveringConversation={isRecoveringLegacyConversation}
                 onSelectConversation={(id) => setCurrentConversationId(id || undefined)}
+                onSelectLegacyConversation={selectLegacyConversation}
+                onRecoverConversation={recoverConversationIntoSource}
                 onDeleteConversation={deleteConversation}
                 onClearConversation={clearConversation}
               />
@@ -340,14 +410,19 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
             {mobileTab === "studio" && (
               <StudioPanel
                 artifacts={artifacts}
+                legacyArtifacts={legacyArtifacts}
+                recoverySources={recoverySources}
                 activeSourceId={scopedActiveSourceId}
                 activeSourceTitle={activeSource?.title ?? null}
                 onCreateArtifact={(type) => createArtifact({ type })}
                 onDeleteArtifact={deleteArtifact}
                 onRetryArtifact={retryArtifact}
+                onRecoverArtifact={recoverArtifactIntoSource}
                 isCreating={isArtifactCreating}
                 isRetrying={isArtifactRetrying}
+                isRecovering={isArtifactRecovering}
                 retryingArtifactId={retryingArtifactId}
+                recoveringArtifactId={recoveringArtifactId}
               />
             )}
           </div>
