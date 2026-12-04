@@ -7,7 +7,7 @@ interface HeroProps {
   isAuthenticated?: boolean;
 }
 
-const HERO_IMAGE = "/landing/valley.jpg";
+const HERO_IMAGE = "/landing/golden-valley-wide.webp";
 
 const SOURCES = [
   "PDFs",
@@ -21,6 +21,7 @@ const SOURCES = [
 export function Hero({ isAuthenticated = false }: HeroProps) {
   return (
     <section
+      id="landing-hero"
       className="kairos-hero relative isolate flex min-h-[620px] flex-col justify-end overflow-hidden pb-16 pt-32 sm:min-h-[700px] sm:pb-20 lg:min-h-[760px] lg:justify-center lg:pb-24 lg:pt-32 xl:min-h-[820px]"
       aria-labelledby="hero-heading"
     >

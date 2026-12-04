@@ -21,15 +21,34 @@ const NAV_LINKS = [
 ];
 
 export function SiteNav({ isAuthenticated = false }: SiteNavProps) {
-  const [isScrolled, setIsScrolled] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [showDashboardCta, setShowDashboardCta] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setIsScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Use IntersectionObserver to track hero section visibility
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        // When hero goes out of view (scrolled past), show Dashboard CTA
+        setShowDashboardCta(!entry.isIntersecting);
+      },
+      {
+        root: null,
+        rootMargin: "0px",
+        threshold: 0,
+      }
+    );
+
+    const heroElement = document.getElementById("landing-hero");
+    if (heroElement) {
+      observer.observe(heroElement);
+    }
+
+    return () => {
+      if (heroElement) {
+        observer.unobserve(heroElement);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -64,7 +83,6 @@ export function SiteNav({ isAuthenticated = false }: SiteNavProps) {
   return (
     <header
       className={cn("kairos-nav fixed inset-x-0 top-0 z-50")}
-      data-scrolled={isScrolled}
       data-open={isMenuOpen}
     >
       <a

@@ -19,11 +19,8 @@ const globals = readFileSync(
 test("landing sections render in one continuous narrative order", () => {
   const sectionTags = [
     "<Hero",
-    "<ProductIntro",
     "<Workflow",
     "<CinematicPipeline",
-    "<IntegrationsStrip",
-    "<GroundingIntro",
     "<FeatureRows",
     "<UseCases",
   ];
@@ -77,7 +74,7 @@ test("landing anchors are defined exactly once", () => {
 test("hero uses a local valley photograph with a theme-aware treatment", () => {
   const hero = source("hero.tsx");
 
-  assert.match(hero, /const HERO_IMAGE = "\/landing\/valley\.jpg";/);
+  assert.match(hero, /const HERO_IMAGE = "\/landing\/golden-valley-wide\.webp";/);
   assert.match(
     hero,
     /<Image[\s\S]*?src=\{HERO_IMAGE\}[\s\S]*?fill[\s\S]*?preload[\s\S]*?sizes="100vw"/,
@@ -131,12 +128,12 @@ test("footer keeps legal and support routes", () => {
 test("footer is a clean link block over a layered landscape scene", () => {
   const footer = source("site-footer.tsx");
 
-  assert.equal((footer.match(/heading: "/g) ?? []).length, 3);
-  for (const heading of ["Product", "Resources", "Account"]) {
+  assert.equal((footer.match(/heading: "/g) ?? []).length, 2);
+  for (const heading of ["Product", "Resources"]) {
     assert.match(footer, new RegExp(`heading: "${heading}"`));
   }
   assert.match(footer, /<nav\s+aria-label="Footer"/);
-  assert.match(footer, /href: "\/signup"/);
+  assert.doesNotMatch(footer, /href: "\/signup"/);
   assert.doesNotMatch(footer, /href: "#"/);
   assert.doesNotMatch(footer, /<video\b/i);
   assert.doesNotMatch(footer, /Start with Kairos/);

@@ -2,11 +2,8 @@ import { getSession } from "@/features/auth/lib/auth-server";
 import {
   SiteNav,
   Hero,
-  ProductIntro,
   Workflow,
   CinematicPipeline,
-  IntegrationsStrip,
-  GroundingIntro,
   FeatureRows,
   UseCases,
   SiteFooter,
@@ -29,13 +26,10 @@ export default async function HomePage() {
 
       <main id="main-content" className="flex-1">
         <Hero isAuthenticated={isAuthenticated} />
-        <ProductIntro />
         <Workflow />
         <ScrollReveal>
           <CinematicPipeline />
         </ScrollReveal>
-        <IntegrationsStrip />
-        <GroundingIntro />
         <FeatureRows />
         <UseCases />
       </main>

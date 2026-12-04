@@ -21,15 +21,6 @@ const FOOTER_COLUMNS: { heading: string; links: { label: string; href: string }[
       { label: "Terms", href: "/terms" },
     ],
   },
-  {
-    heading: "Account",
-    links: [
-      { label: "Sign in", href: "/login" },
-      { label: "Sign up", href: "/signup" },
-      { label: "Dashboard", href: "/dashboard" },
-      { label: "Billing", href: "/settings/billing" },
-    ],
-  },
 ];
 
 const SCENE_IMAGES = {
@@ -49,7 +40,7 @@ export function SiteFooter() {
   return (
     <footer className="kairos-footer relative isolate overflow-hidden">
       <div className="kairos-section-wrap kairos-footer-content relative z-10">
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)] lg:gap-16">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)] lg:gap-16">
           <div className="max-w-sm">
             <Link href="/" className="flex h-fit items-center" aria-label="Kairos home">
               <KairosLogo
@@ -61,9 +52,6 @@ export function SiteFooter() {
               />
             </Link>
 
-            <p className="kairos-footer-statement">
-              Everything you know, in one intelligent workspace.
-            </p>
             <p className="kairos-footer-description">
               Kairos turns documents, pages and transcripts into cited answers,
               study material and a podcast you can interrupt.
