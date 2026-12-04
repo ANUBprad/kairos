@@ -444,8 +444,6 @@
   color: var(--primary-text);
 }
 
-.kairos-landing .kairos-footer-topline span:last-child,
-.kairos-landing .kairos-footer-meta a:hover,
 .kairos-landing .kairos-footer-link:hover {
   color: var(--primary-text);
 }
@@ -568,20 +566,6 @@
   border-radius: 1rem;
 }
 
-.kairos-final-glow {
-  background:
-    radial-gradient(
-      circle at 18% 18%,
-      color-mix(in srgb, var(--primary) 10%, transparent),
-      transparent 38%
-    ),
-    radial-gradient(
-      circle at 82% 78%,
-      color-mix(in srgb, var(--primary) 12%, transparent),
-      transparent 40%
-    );
-}
-
 /* One-shot reveals: content starts visible in the server render and is hidden
    only after hydration, so a failed hydration cannot make it unreachable. */
 .kairos-reveal {
@@ -601,191 +585,80 @@
   filter: blur(4px);
 }
 
-/* Continuous source carousel. Motion is applied to transforms and opacity only;
-   the track keeps three copies so the loop never exposes an edge. */
-.kairos-carousel {
-  position: relative;
-  overflow: hidden;
-}
-
-.kairos-carousel-viewport {
-  position: relative;
-  overflow: hidden;
-  cursor: grab;
-  touch-action: pan-y;
-  perspective: 1200px;
-  mask-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    black 11%,
-    black 89%,
-    transparent 100%
-  );
-}
-
-.kairos-carousel-viewport:active {
-  cursor: grabbing;
-}
-
-.kairos-carousel-viewport:focus-visible {
-  outline: 1px solid var(--primary-border);
-  outline-offset: -2px;
-}
-
-.kairos-carousel-track {
-  position: relative;
+/* Connected research: a quiet, wrapping set of chips. Containers stay small
+   so the logos read as a supporting credential rather than the main event. */
+.kairos-integrations-grid {
   display: flex;
-  width: max-content;
-  will-change: transform;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.kairos-carousel-group {
-  display: flex;
-  flex: none;
-  gap: 1rem;
-  padding-right: 1rem;
-}
-
-.kairos-carousel-card {
-  position: relative;
-  display: flex;
-  width: clamp(11rem, 15vw, 13rem);
-  height: clamp(9.5rem, 13vw, 11rem);
-  flex: none;
-  flex-direction: column;
-  overflow: hidden;
+.kairos-integration {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   border: 1px solid var(--border);
-  border-radius: 1rem;
+  border-radius: 9999px;
   background: var(--surface);
-  padding: 1rem;
-  box-shadow: var(--shadow-panel);
-  backface-visibility: hidden;
-  transform-style: preserve-3d;
-  will-change: transform, opacity;
+  padding: 0.4rem 0.75rem 0.4rem 0.55rem;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
-.kairos-carousel-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(
-    180deg,
-    transparent 54%,
-    color-mix(in srgb, var(--primary) 9%, transparent) 100%
-  );
-  transition: opacity 240ms ease;
+.kairos-integration:hover {
+  border-color: var(--primary-border);
+  background: var(--primary-subtle);
 }
 
-.kairos-carousel-card:hover::before {
-  opacity: 1;
-}
-
-.kairos-carousel-logo-frame {
-  display: flex;
-  min-height: 5.25rem;
+.kairos-integration-logo-frame {
+  display: inline-flex;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
   align-items: center;
   justify-content: center;
 }
 
-.kairos-carousel-logo-pair {
+.kairos-integration-logo-pair {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.kairos-carousel-logo {
+.kairos-integration-logo {
+  max-width: 2.5rem;
+  max-height: 1.15rem;
+  width: auto;
+  height: auto;
   object-fit: contain;
 }
 
-.kairos-carousel-logo-fallback {
+.kairos-integration-fallback {
   display: inline-flex;
-  width: 3rem;
-  height: 3rem;
+  width: 1.15rem;
+  height: 1.15rem;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: 9999px;
   background: var(--background-secondary);
 }
 
-.kairos-carousel-logo-fallback span {
-  width: 0.4rem;
-  height: 0.4rem;
+.kairos-integration-fallback span {
+  width: 0.3rem;
+  height: 0.3rem;
   border-radius: 9999px;
   background: var(--primary);
 }
 
-.kairos-carousel-name {
-  position: relative;
-  width: 100%;
-  text-align: center;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--foreground);
-}
-
-.kairos-carousel-card-mark {
-  position: absolute;
-  right: 0.9rem;
-  top: 0.9rem;
-  width: 0.25rem;
-  height: 0.25rem;
-  border-radius: 9999px;
-  background: var(--primary);
-  opacity: 0.75;
-}
-
-.kairos-carousel-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1.25rem;
-}
-
-.kairos-carousel-hint {
-  font-family: var(--font-kairos-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-}
-
-.kairos-carousel-control {
-  display: inline-flex;
-  width: 2.25rem;
-  height: 2.25rem;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 9999px;
-  background: var(--surface);
-  color: var(--foreground);
-  font-size: 0.875rem;
-  transition:
-    border-color 200ms ease,
-    color 200ms ease,
-    background-color 200ms ease;
-}
-
-.kairos-carousel-control:hover,
-.kairos-carousel-control:focus-visible {
-  border-color: var(--primary-border);
-  background: var(--primary-subtle);
-  color: var(--primary);
-}
-
-.kairos-carousel-static {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-  gap: 1rem;
-}
-
-.kairos-carousel-static .kairos-carousel-card {
-  width: 100%;
+.kairos-integration-name {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
 }
 
 .kairos-scanner-halo {
@@ -1249,67 +1122,6 @@
   );
   filter: blur(16px);
   pointer-events: none;
-}
-
-/* The final conversion band stays charcoal in both themes so it reads as one
-   intentional chapter rather than an inverted section. */
-.kairos-cta-band {
-  --background: #111111;
-  --foreground: #f5f3ef;
-  --foreground-secondary: #c2bcb3;
-  --foreground-muted: #a7a29b;
-  --muted-foreground: #c2bcb3;
-  --border: rgb(255 255 255 / 0.14);
-  --border-subtle: rgb(255 255 255 / 0.08);
-  --surface: rgb(255 255 255 / 0.06);
-  --surface-elevated: rgb(255 255 255 / 0.09);
-  --surface-hover: rgb(255 255 255 / 0.12);
-  --panel: rgb(255 255 255 / 0.06);
-  --card: rgb(255 255 255 / 0.06);
-  --primary: #ff6b35;
-  --primary-hover: #ff8558;
-  --primary-text: #ff8558;
-  --primary-text-hover: #ffb08f;
-  --primary-foreground: #1a120c;
-  --primary-subtle: rgba(255, 107, 53, 0.14);
-  --primary-border: rgba(255, 107, 53, 0.36);
-  --ring: #ff6b35;
-  --editorial-bg: #111111;
-  --editorial-ink: var(--foreground);
-  --editorial-muted: var(--foreground-secondary);
-  --editorial-border: var(--border);
-  --editorial-surface: var(--surface);
-  background: #111111;
-  color: var(--foreground);
-}
-
-.kairos-cta-band .kairos-kicker {
-  color: var(--foreground-secondary);
-}
-
-.kairos-cta-image {
-  object-fit: cover;
-  object-position: center 62%;
-  opacity: 0.28;
-  filter: saturate(0.92);
-  mask-image: linear-gradient(to bottom, black, transparent 88%);
-}
-
-.kairos-cta-scrim {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(
-      180deg,
-      rgb(17 17 17 / 0.7) 0%,
-      rgb(17 17 17 / 0.35) 45%,
-      #111111 100%
-    ),
-    radial-gradient(
-      ellipse 48% 46% at 78% 22%,
-      color-mix(in srgb, var(--primary) 18%, transparent),
-      transparent 72%
-    );
 }
 
 /* Scroll-driven workflow: one sticky demonstration with six cumulative states.
@@ -1886,46 +1698,34 @@
   transform: rotate(180deg);
 }
 
-/* Editorial footer: an architectural final chapter with a solid, continuous
-   watermark fill so every glyph — including the final s — renders evenly. */
+/* Cinematic footer. The landscape is one full-bleed band beneath the footer
+   content. Two pixel-aligned layers — the complete photograph and a matching
+   cutout with a transparent sky — place the KAIROS wordmark between them, so
+   the mountain genuinely overlaps the type instead of sitting behind a flat
+   watermark. */
 .kairos-footer {
-  --footer-wordmark-ink: color-mix(in srgb, var(--foreground) 86%, var(--primary));
-  --footer-haze: color-mix(in srgb, var(--primary) 8%, var(--background-secondary));
-  --footer-glow: color-mix(in srgb, var(--primary) 18%, transparent);
-  background: var(--editorial-bg);
+  --footer-wordmark: #2f2118;
+  --footer-scene-height: clamp(240px, 78vw, 560px);
+  background: var(--background);
   color: var(--foreground);
 }
 
+/* The scene stays a bright golden-hour photograph in both themes, and the
+   theme tint sits above this layer. A pale wordmark would vanish through that
+   tint, so dark mode keeps the same deep ink at a slightly higher opacity:
+   it reads as a shadow on the valley instead of a washed-out highlight. */
 .dark .kairos-footer {
-  --footer-wordmark-ink: var(--foreground);
+  --footer-wordmark: #241a12;
 }
 
 .kairos-footer-content {
   padding-top: clamp(3.5rem, 6vw, 5.5rem);
-  padding-bottom: clamp(4.5rem, 7vw, 6.5rem);
-}
-
-.kairos-footer-topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 1.25rem;
-  color: var(--foreground-muted);
-  font-family: var(--font-kairos-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.kairos-footer-topline span:last-child {
-  color: var(--primary);
+  padding-bottom: clamp(2.5rem, 4vw, 4rem);
 }
 
 .kairos-footer-statement {
   margin-top: 1.75rem;
-  max-width: 18rem;
+  max-width: 20rem;
   color: var(--foreground);
   font-family: var(--font-kairos-serif);
   font-size: clamp(1.5rem, 2.5vw, 2rem);
@@ -1939,26 +1739,6 @@
   color: var(--muted-foreground);
   font-size: 0.875rem;
   line-height: 1.7;
-}
-
-.kairos-footer-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.25rem;
-  margin-top: 1.75rem;
-  color: var(--foreground-muted);
-  font-family: var(--font-kairos-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.08em;
-}
-
-.kairos-footer-meta a {
-  transition: color 180ms ease;
-}
-
-.kairos-footer-meta a:hover {
-  color: var(--primary);
 }
 
 .kairos-footer-heading {
@@ -1985,91 +1765,132 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem 2rem;
-  margin-top: clamp(3rem, 6vw, 5rem);
-  border-top: 1px solid var(--border);
-  padding-top: 1.25rem;
-  color: var(--foreground);
+  gap: 0.75rem 2rem;
+  margin-top: clamp(2.5rem, 5vw, 4rem);
+  color: var(--foreground-muted);
   font-family: var(--font-kairos-mono);
   font-size: 0.625rem;
   letter-spacing: 0.08em;
 }
 
-.kairos-footer-atmosphere {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 0;
-  height: 62%;
+.kairos-footer-bottom a {
+  transition: color 180ms ease;
+}
+
+.kairos-footer-bottom a:hover {
+  color: var(--primary);
+}
+
+.kairos-footer-scene {
+  position: relative;
+  height: var(--footer-scene-height);
   overflow: hidden;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    var(--editorial-bg) 0%,
-    transparent 24%,
-    var(--footer-haze) 76%,
-    var(--background-secondary) 100%
-  );
+  isolation: isolate;
+  background: var(--background);
 }
 
-.kairos-footer-atmosphere::before {
-  content: "";
+.kairos-footer-scene picture {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(
-      ellipse 52% 32% at 50% 108%,
-      color-mix(in srgb, var(--primary) 15%, transparent),
-      transparent 74%
-    ),
-    radial-gradient(
-      ellipse 30% 24% at 10% 92%,
-      color-mix(in srgb, var(--primary) 7%, transparent),
-      transparent 78%
-    );
+  display: block;
 }
 
-.kairos-footer-atmosphere::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--footer-glow) 0 1px, transparent 1.5px);
-  background-size: 176px 148px;
-  background-position: 24px 58px;
-  mask-image: linear-gradient(to bottom, transparent, black 44%, black 82%, transparent);
-  opacity: 0.28;
+.kairos-footer-scene-bg-layer {
+  z-index: 0;
+}
+
+.kairos-footer-scene-front-layer {
+  z-index: 3;
+}
+
+.kairos-footer-scene-bg,
+.kairos-footer-scene-front {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 78%;
 }
 
 .kairos-footer-wordmark {
   position: absolute;
-  bottom: 1.5rem;
+  top: 38%;
   left: 50%;
-  z-index: 1;
-  width: max-content;
-  max-width: calc(100% - clamp(1rem, 4vw, 4rem));
+  z-index: 2;
   transform: translateX(-50%);
-  color: color-mix(in srgb, var(--footer-wordmark-ink) 92%, var(--primary));
+  color: var(--footer-wordmark);
   font-family: var(--font-kairos-display);
-  font-size: clamp(3.25rem, 14.5vw, 13rem);
+  font-size: clamp(4rem, 24vw, 9.5rem);
   font-weight: 650;
-  letter-spacing: -0.075em;
-  line-height: 1;
-  opacity: 0.16;
+  letter-spacing: -0.06em;
+  line-height: 0.82;
+  opacity: 0.42;
   pointer-events: none;
   user-select: none;
   white-space: nowrap;
 }
 
-:root:not(.dark) .kairos-footer-wordmark {
-  opacity: 0.12;
+.kairos-footer-scene-tint,
+.kairos-footer-scene-fade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-@media (max-width: 640px) {
-  .kairos-footer-topline span:last-child {
-    display: none;
+.kairos-footer-scene-tint {
+  z-index: 4;
+  background: transparent;
+}
+
+.kairos-footer-scene-fade {
+  z-index: 5;
+  background: linear-gradient(
+    180deg,
+    var(--background) 0%,
+    color-mix(in srgb, var(--background) 70%, transparent) 12%,
+    transparent 32%
+  );
+}
+
+.dark .kairos-footer-wordmark {
+  opacity: 0.5;
+}
+
+.dark .kairos-footer-scene-tint {
+  background:
+    linear-gradient(
+      180deg,
+      rgb(17 17 17 / 0.55) 0%,
+      rgb(17 17 17 / 0.18) 46%,
+      rgb(17 17 17 / 0.42) 100%
+    ),
+    radial-gradient(
+      ellipse 58% 46% at 50% 64%,
+      transparent 38%,
+      rgb(17 17 17 / 0.24) 100%
+    );
+}
+
+@media (min-width: 768px) {
+  .kairos-footer {
+    --footer-scene-height: clamp(300px, 42vw, 520px);
   }
 
-  .kairos-footer-bottom {
-    margin-top: 2.5rem;
+  .kairos-footer-scene-bg,
+  .kairos-footer-scene-front {
+    object-position: 50% 50%;
+  }
+
+  .kairos-footer-wordmark {
+    top: 24%;
+    font-size: clamp(7rem, 22vw, 25rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kairos-footer-link,
+  .kairos-footer-bottom a {
+    transition: none;
   }
 }
 
@@ -2106,11 +1927,8 @@
     transition: none !important;
   }
 
-  .kairos-carousel-card,
-  .kairos-carousel-card::before,
-  .kairos-carousel-control {
+  .kairos-integration {
     transition: none !important;
-    transform: none !important;
   }
 
   .kairos-workflow-scroll {

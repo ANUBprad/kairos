@@ -1,5 +1,5 @@
 import React from "react";
-import { IntegrationsCarousel } from "./integrations-carousel";
+import { IntegrationsGrid } from "./integrations-grid";
 import { ScrollReveal } from "./scroll-motion";
 
 export function IntegrationsStrip() {
@@ -27,13 +27,9 @@ export function IntegrationsStrip() {
           </div>
         </ScrollReveal>
 
-        <ScrollReveal delay={120} className="mt-12">
-          <IntegrationsCarousel />
+        <ScrollReveal delay={120} className="mt-10">
+          <IntegrationsGrid />
         </ScrollReveal>
-
-        <p className="mt-6 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          Connections are managed in workspace settings
-        </p>
       </div>
     </section>
   );

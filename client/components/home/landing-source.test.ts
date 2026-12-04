@@ -26,8 +26,6 @@ test("landing sections render in one continuous narrative order", () => {
     "<GroundingIntro",
     "<FeatureRows",
     "<UseCases",
-    "<Faq",
-    "<FinalCta",
   ];
   const positions = sectionTags.map((tag) => page.indexOf(tag));
 
@@ -46,8 +44,6 @@ test("landing anchors are defined exactly once", () => {
   const grounding = source("grounding-intro.tsx");
   const features = source("feature-rows.tsx");
   const useCases = source("use-cases.tsx");
-  const faq = source("faq.tsx");
-  const finalCta = source("final-cta.tsx");
 
   assert.equal((workflow.match(/^\s+id="workflow"/gm) ?? []).length, 1);
   assert.equal((pipeline.match(/^\s+id="pipeline"/gm) ?? []).length, 1);
@@ -56,8 +52,6 @@ test("landing anchors are defined exactly once", () => {
   assert.match(grounding, /id="grounding"/);
   assert.match(features, /id="features"/);
   assert.match(useCases, /id="use-cases"/);
-  assert.match(faq, /id="faq"/);
-  assert.match(finalCta, /id="get-started"/);
   assert.match(features, /id: "source-library"/);
   assert.doesNotMatch(features, /id: "sources"/);
 
@@ -68,8 +62,6 @@ test("landing anchors are defined exactly once", () => {
     grounding,
     features,
     useCases,
-    faq,
-    finalCta,
   };
   const ids = Object.values(anchoredSources).flatMap((text) => [
     ...Array.from(text.matchAll(/(?:^|\s)id="([^"]+)"/g), (match) => match[1]),
@@ -136,7 +128,7 @@ test("footer keeps legal and support routes", () => {
   assert.match(footer, /href: "\/pricing"/);
 });
 
-test("footer uses three valid navigation columns and a decorative atmosphere", () => {
+test("footer is a clean link block over a layered landscape scene", () => {
   const footer = source("site-footer.tsx");
 
   assert.equal((footer.match(/heading: "/g) ?? []).length, 3);
@@ -144,38 +136,54 @@ test("footer uses three valid navigation columns and a decorative atmosphere", (
     assert.match(footer, new RegExp(`heading: "${heading}"`));
   }
   assert.match(footer, /<nav\s+aria-label="Footer"/);
-  assert.match(footer, /aria-hidden="true" className="kairos-footer-wordmark"/);
-  assert.match(footer, /href="\/signup"/);
+  assert.match(footer, /href: "\/signup"/);
   assert.doesNotMatch(footer, /href: "#"/);
-  assert.doesNotMatch(footer, /<video\b|<source\b/i);
+  assert.doesNotMatch(footer, /<video\b/i);
+  assert.doesNotMatch(footer, /Start with Kairos/);
+  assert.doesNotMatch(footer, /kairos-footer-atmosphere|kairos-footer-topline|kairos-footer-meta/);
 
-  assert.match(globals, /\.kairos-footer-atmosphere \{/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?var\(--primary\)/);
-  assert.match(globals, /\.dark \.kairos-footer \{/);
-  assert.match(globals, /\.kairos-footer-content \{[\s\S]*?clamp\(/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?bottom: 1\.5rem;/);
+  assert.match(footer, /aria-hidden="true" className="kairos-footer-scene"/);
+  assert.match(footer, /className="kairos-footer-scene-bg-layer"/);
+  assert.match(footer, /className="kairos-footer-scene-front-layer"/);
+  assert.match(footer, /className="kairos-footer-wordmark">KAIROS</);
+  assert.match(footer, /\/landing\/footer-valley-wide\.webp/);
+  assert.match(footer, /\/landing\/footer-valley-wide-front\.webp/);
+  assert.match(footer, /\/landing\/footer-valley-tall\.webp/);
+  assert.match(footer, /\/landing\/footer-valley-tall-front\.webp/);
+  assert.match(footer, /<source media="\(min-width: 768px\)"/);
+
+  assert.match(globals, /\.kairos-footer-scene \{[\s\S]*?height: var\(--footer-scene-height\)/);
+  assert.match(globals, /\.kairos-footer-scene-bg,[\s\S]*?object-fit: cover/);
   assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?font-size: clamp\(/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?line-height: 1;/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?max-width:/);
+  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?line-height: 0\.82/);
+  assert.match(globals, /\.dark \.kairos-footer-wordmark \{/);
+  assert.match(globals, /\.kairos-footer-scene-front-layer \{[\s\S]*?z-index: 3/);
+  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?z-index: 2/);
+  assert.doesNotMatch(globals, /\.kairos-footer-atmosphere/);
 
-  const wordmarkBlock =
-    globals.match(/\.kairos-footer-wordmark \{([\s\S]*?)\n\}/)?.[1] ?? "";
-  assert.match(wordmarkBlock, /color: color-mix\(/);
-  assert.doesNotMatch(
-    wordmarkBlock,
-    /background-clip|-webkit-text-fill-color|linear-gradient/,
-  );
+  for (const asset of [
+    "../../public/landing/footer-valley-wide.webp",
+    "../../public/landing/footer-valley-wide-front.webp",
+    "../../public/landing/footer-valley-tall.webp",
+    "../../public/landing/footer-valley-tall-front.webp",
+  ]) {
+    const path = fileURLToPath(new URL(asset, import.meta.url));
+    assert.ok(existsSync(path), `${asset} exists`);
+    assert.ok(statSync(path).size > 20_000, `${asset} is a real landscape layer`);
+  }
 });
 
-test("integration carousel uses verified brands and supports real interaction", () => {
+test("connected research uses verified brands in a compact static grid", () => {
   const integrations = source("integrations-strip.tsx");
-  const carousel = source("integrations-carousel.tsx");
+  const grid = source("integrations-grid.tsx");
 
-  assert.match(integrations, /<IntegrationsCarousel \/>/);
+  assert.match(integrations, /<IntegrationsGrid \/>/);
   assert.doesNotMatch(
     integrations,
     /Files and links|Connected accounts|Source types|Processing services/,
   );
+  assert.doesNotMatch(integrations, /Drag to explore|arrows to step|workspace settings/);
+  assert.doesNotMatch(integrations, /ArrowLeft|ArrowRight/);
 
   for (const logo of [
     "/integrations/google-drive-logo.png",
@@ -189,29 +197,25 @@ test("integration carousel uses verified brands and supports real interaction", 
     "/integrations/elevenlabs.svg",
     "/integrations/mem0.svg",
   ]) {
-    assert.ok(carousel.includes(logo), `${logo} is used by the carousel`);
+    assert.ok(grid.includes(logo), `${logo} is used by the integration grid`);
   }
 
-  assert.doesNotMatch(carousel, /category:/);
-  assert.doesNotMatch(carousel, /kairos-carousel-category/);
-  assert.match(carousel, /logoWidth: 48/);
-  assert.doesNotMatch(carousel, /scale\(/);
+  assert.doesNotMatch(grid, /category:/);
+  assert.doesNotMatch(grid, /kairos-carousel/);
+  assert.match(grid, /logoWidth: 48/);
+  assert.doesNotMatch(grid, /scale\(/);
+  assert.doesNotMatch(grid, /from "lucide-react"/);
+  assert.doesNotMatch(
+    grid,
+    /setPointerCapture|releasePointerCapture|onKeyDown|ArrowLeft|ArrowRight|IntersectionObserver|ResizeObserver|matchMedia/,
+  );
+  assert.match(grid, /"use client"/);
+  assert.match(grid, /onError=\{\(\) => setFailed\(true\)\}/);
 
-  assert.match(carousel, /"use client"/);
-  assert.match(carousel, /onError=\{\(\) => setFailed\(true\)\}/);
-  assert.doesNotMatch(carousel, /from "lucide-react"/);
-  assert.match(carousel, /setPointerCapture\(event\.pointerId\)/);
-  assert.match(carousel, /releasePointerCapture\(event\.pointerId\)/);
-  assert.match(carousel, /tabIndex=\{0\}/);
-  assert.match(carousel, /onKeyDown=\{\(event\) =>/);
-  assert.match(carousel, /event\.key === "ArrowLeft"/);
-  assert.match(carousel, /event\.key === "ArrowRight"/);
-  assert.match(carousel, /PAUSED_SPEED = 0/);
-  assert.match(carousel, /aria-label="Previous source or service"/);
-  assert.match(carousel, /aria-label="Next source or service"/);
-  assert.match(carousel, /matchMedia\("\(prefers-reduced-motion: reduce\)"\)/);
-  assert.match(carousel, /new IntersectionObserver/);
-  assert.match(carousel, /new ResizeObserver/);
+  assert.match(globals, /\.kairos-integrations-grid \{[\s\S]*?flex-wrap: wrap/);
+  assert.match(globals, /\.kairos-integration \{[\s\S]*?border-radius: 9999px/);
+  assert.match(globals, /\.kairos-integration:hover/);
+  assert.match(globals, /\.kairos-integration-name/);
 });
 
 test("workflow is a deterministic six-stage scroll narrative", () => {
@@ -264,7 +268,7 @@ test("scroll reveals are one-shot and disabled under reduced motion", () => {
   );
   assert.match(
     globals,
-    /prefers-reduced-motion: reduce[\s\S]*?\.kairos-carousel-card/,
+    /prefers-reduced-motion: reduce[\s\S]*?\.kairos-integration/,
   );
 });
 
@@ -285,14 +289,14 @@ test("landing surfaces and effects use shared design tokens", () => {
     "--spark-rgb:",
     "--pipeline-shadow-card:",
     "--pipeline-shadow-badge:",
-    ".kairos-final-glow",
     ".kairos-landing",
     "--landing-ivory:",
     "--landing-orange:",
     "--landing-orange-text:",
     ".kairos-hero-image",
     ".kairos-nav-drawer",
-    ".kairos-cta-band",
+    ".kairos-footer-scene",
+    ".kairos-integrations-grid",
   ]) {
     assert.ok(globals.includes(token), `${token} is defined in globals.css`);
   }
@@ -306,13 +310,11 @@ test("rendered landing surfaces avoid hardcoded legacy brand and fixed theme col
     "workflow.tsx",
     "cinematic-pipeline.tsx",
     "integrations-strip.tsx",
-    "integrations-carousel.tsx",
+    "integrations-grid.tsx",
     "scroll-motion.tsx",
     "grounding-intro.tsx",
     "feature-rows.tsx",
     "use-cases.tsx",
-    "faq.tsx",
-    "final-cta.tsx",
     "site-footer.tsx",
   ];
 

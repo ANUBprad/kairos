@@ -9,8 +9,6 @@ import {
   GroundingIntro,
   FeatureRows,
   UseCases,
-  Faq,
-  FinalCta,
   SiteFooter,
   ScrollReveal,
 } from "@/components/home";
@@ -40,8 +38,6 @@ export default async function HomePage() {
         <GroundingIntro />
         <FeatureRows />
         <UseCases />
-        <Faq />
-        <FinalCta isAuthenticated={isAuthenticated} />
       </main>
 
       <SiteFooter />
