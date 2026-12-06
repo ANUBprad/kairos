@@ -1,49 +1,53 @@
 # Kairos
 
-Kairos is an AI-powered research workspace for collecting sources, exploring information with grounded chat, and turning research into useful learning artifacts.
+Kairos is an evidence-first AI research workspace. Bring documents, web pages, transcripts, and connected sources into one workspace; ask questions grounded in the selected source; and turn research into useful learning artifacts.
 
-It brings source ingestion, retrieval, AI-assisted study tools, and background generation together in one workspace.
+## What Kairos does
 
-## What it does
+- **Collect sources:** import PDFs, images, web pages, YouTube transcripts, Markdown/text, and supported connected sources.
+- **Ask grounded questions:** retrieve evidence from an explicitly selected source and return cited answers.
+- **Create learning artifacts:** generate summaries, reports, quizzes, flashcards, mind maps, takeaways, and podcasts.
+- **Keep research organized:** manage workspaces, sources, conversations, and generated artifacts.
+- **Use integrations:** connect supported source providers and configure the AI, storage, search, and retrieval services required by enabled features.
 
-- **Bring research together:** work with PDFs, web pages, YouTube transcripts, notes, and connected sources.
-- **Ask questions with context:** retrieve relevant source material and return answers with citations.
-- **Create learning artifacts:** generate summaries, reports, quizzes, flashcards, mind maps, key takeaways, and podcasts.
-- **Explore ideas through audio:** generate multi-host podcast discussions and ask follow-up questions while listening.
-- **Manage workspaces and sources:** keep research material and generated artifacts organized.
-- **Use connected services:** integrate supported AI, search, storage, vector retrieval, authentication, and payment providers.
+Feature availability depends on the providers and credentials configured in your environment. Kairos is currently a self-hosted application; this repository does not provide a hosted public service or bundled provider credentials.
 
-Availability of individual integrations and generated features depends on the environment and its configured provider credentials.
+## Product status
+
+The current codebase includes account authentication, workspace ownership, provider integrations, and payment/credit-related code. The public repository should not be interpreted as proof that every external integration or deployment has been live-verified. OAuth, payment, and hosted deployment flows require environment-specific credentials and callback configuration.
 
 ## Technology
 
-| Layer | Technologies |
+| Layer | Current implementation |
 | --- | --- |
 | Web application | Next.js, React, TypeScript |
 | API | Node.js, Express, TypeScript |
-| Data | PostgreSQL, Prisma |
+| Database | PostgreSQL with Prisma |
 | Authentication | Better Auth |
-| Retrieval | Pinecone and embedding/LLM providers |
-| Background work | Inngest and durable-job recovery |
-| File and media storage | Cloudinary |
-| Payments | Razorpay |
+| Background processing | Durable-job outbox and optional Inngest integration |
+| Retrieval | Pinecone with provider/model/dimension identity checks |
+| AI providers | Configurable LLM and embedding providers |
+| File/media storage | Cloudinary integration |
+| Payments | Razorpay integration |
 | UI | Tailwind CSS, Radix UI, Lucide |
 
 ## Architecture
 
 ```text
 Browser
-  │
-  ▼
-Next.js client
-  │ HTTP / streaming
-  ▼
-Express API ───── PostgreSQL (Prisma)
-  │
-  ├────────────── Vector retrieval
-  ├────────────── File and media storage
-  ├────────────── AI / search providers
-  └────────────── Durable jobs and background workers
+  |
+  v
+Next.js application
+  | HTTP / streaming
+  v
+Express API -------- PostgreSQL (Prisma)
+  |                      |
+  +---- Authentication  +---- Users, workspaces, sources, artifacts
+  +---- AI providers
+  +---- Vector retrieval (Pinecone)
+  +---- File/media storage
+  +---- Durable jobs / optional Inngest workers
+  +---- Integrations and payment routes
 ```
 
 ## Getting started
@@ -52,8 +56,8 @@ Express API ───── PostgreSQL (Prisma)
 
 - Node.js 20 or later
 - npm
-- PostgreSQL (or Docker)
-- Provider credentials for the integrations you want to use
+- PostgreSQL, or Docker with Docker Compose
+- Provider credentials for the features you intend to enable
 
 ### 1. Clone and install
 
@@ -66,51 +70,45 @@ npm install --prefix server
 npm install --prefix client
 ```
 
-### 2. Configure the environment
+### 2. Configure local environment
 
-Create local environment files:
+Create local environment files from the checked-in examples:
 
 ```bash
 cp server/.env.example server/.env
 cp client/.env.example client/.env.local
 ```
 
-Set the required database, authentication, frontend URL, and provider values in the appropriate files. See the example files for the current variable names and descriptions. Never commit real credentials.
+On Windows PowerShell, use `Copy-Item` instead of `cp` if your shell does not alias it as expected.
 
-#### AI providers
+Set the required database URL, application URLs, authentication secret, and provider credentials in the appropriate local environment file. Use the variable names and descriptions in the example files as the source of truth. Never commit real credentials.
 
-Kairos uses Gemini by default for chat, artifacts, summaries, podcast turns, OCR, and embeddings. Set `GEMINI_API_KEY`; OpenAI is available only as an explicit legacy option through `CHAT_PROVIDER`, `EMBEDDING_PROVIDER`, and `OCR_PROVIDER`.
+Do not put server secrets in variables prefixed with `NEXT_PUBLIC_`; those values are exposed to the browser.
 
-Document and query embeddings must use the same provider, model, and dimensions. Every stored vector carries that identity, and Pinecone queries are filtered by it. Changing `EMBEDDING_PROVIDER`, `GEMINI_EMBEDDING_MODEL`, `OPENAI_EMBEDDING_MODEL`, or `EMBEDDING_DIMENSIONS` requires a dedicated `PINECONE_INDEX` and a re-import of sources. Vector dimension mismatches fail with an actionable startup/index error rather than mixing incompatible embeddings.
+### 3. Configure authentication
 
-#### OAuth callbacks
+The current application uses Better Auth for email/password authentication and the configured Google/GitHub sign-in providers.
 
-Google and GitHub **sign-in** are Better Auth providers. Register these exact callbacks on the sign-in OAuth apps:
+For local development, the sign-in OAuth applications must register these callback URLs:
 
-- `http://localhost:8081/api/auth/callback/google`
-- `http://localhost:8081/api/auth/callback/github`
+- Google: `http://localhost:8081/api/auth/callback/google`
+- GitHub: `http://localhost:8081/api/auth/callback/github`
 
-In deployed environments replace `http://localhost:8081` with `BETTER_AUTH_URL`. Do not register the integration callbacks on the sign-in apps.
+For a deployed environment, use the exact callback origin derived from `BETTER_AUTH_URL`. Workspace integrations use separate provider applications and callback routes; do not reuse sign-in OAuth credentials for integration callbacks.
 
-Workspace source integrations use separate OAuth apps and callbacks:
+If a social provider is not configured, email/password authentication should remain independently available. OAuth callbacks and production session behavior must be tested with the real provider configuration before deployment.
 
-- `http://localhost:8081/api/integrations/google-drive/callback`
-- `http://localhost:8081/api/integrations/github/callback`
-- `http://localhost:8081/api/integrations/notion/callback`
+### 4. Start PostgreSQL
 
-If `GOOGLE_REDIRECT_URI`, `GITHUB_INTEGRATION_REDIRECT_URI`, or `NOTION_REDIRECT_URI` is omitted, Kairos derives it from `SERVER_URL` or `BETTER_AUTH_URL`. Deployed environments must set each variable to the exact callback registered with the matching provider app; no production hostname is committed here. `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` are sign-in only; `GITHUB_INTEGRATION_CLIENT_ID`/`GITHUB_INTEGRATION_CLIENT_SECRET` are GitHub workspace integration only.
-
-### 3. Start PostgreSQL
-
-Use your own PostgreSQL instance, or start the repository's local database service:
+Start the repository database service:
 
 ```bash
 docker compose up -d
 ```
 
-Make sure `DATABASE_URL` in `server/.env` points to that local database.
+Ensure `DATABASE_URL` in `server/.env` points to the intended local database. Never run development or test commands against production data.
 
-### 4. Apply migrations and generate Prisma Client
+### 5. Apply migrations and generate Prisma Client
 
 From the repository root:
 
@@ -119,19 +117,54 @@ npm run prisma:migrate --prefix server
 npm run prisma:generate --prefix server
 ```
 
-Use checked-in migrations. Do not use `prisma db push` to bypass migration history.
+Use the checked-in migration history. Do not use `prisma db push` to bypass migrations or conceal schema drift.
 
-### 5. Run the application
+### 6. Run Kairos
+
+From the repository root:
 
 ```bash
 npm run dev
 ```
 
-The root development command starts the API, Inngest development server, and web client. Open [http://localhost:3000](http://localhost:3000).
+The root development command starts the API, the Inngest development integration where configured, and the web client. Open [http://localhost:3000](http://localhost:3000). The API listens on [http://localhost:8081](http://localhost:8081) by default.
 
-## Tests and quality checks
+If you prefer separate terminals:
 
-Run commands from the repository root:
+```bash
+npm run dev --prefix server
+npm run dev --prefix client
+```
+
+## AI and provider configuration
+
+Provider defaults and required variables can change with the checked-in server configuration. Review `server/.env.example` and `server/src/config/env.ts` before choosing providers.
+
+The application supports configurable chat/LLM and embedding providers. Local embeddings can be provided through Ollama; cloud alternatives require the corresponding provider credentials. If Pinecone is enabled, its index dimension and embedding model identity must match the vectors being written and queried.
+
+Changing embedding provider, model, or dimensions requires a compatible Pinecone index and re-embedding/re-importing the affected sources. Kairos validates vector identity and should fail clearly rather than mixing incompatible embeddings.
+
+Optional integrations may require their own keys, such as file storage, web extraction/search, audio generation, and connected-source OAuth. Configure only the providers needed for the features you plan to use.
+
+## Source grounding and chat behavior
+
+Chat and learning artifacts are designed to be grounded in one explicitly selected source. Requests carry a single source identifier; retrieval, prompt construction, citations, generation, retries, and recovery must preserve that binding. The application rejects legacy plural/multi-source scopes rather than silently selecting a source or searching the entire workspace.
+
+The adaptive reasoning path routes simpler extraction and lookup questions to the fast model and more complex analysis/synthesis requests to the deeper model. Streaming is considered complete only after a normal provider stop. Provider failures, timeouts, malformed frames, and truncated streams must not persist partial assistant answers as complete responses.
+
+Legacy conversations and artifacts created before source scoping remain viewable. Recovery is an explicit new-record flow and does not silently rebind historical evidence.
+
+## Background jobs
+
+Durable generation jobs are recorded in the database outbox and use bounded retries, leases, and recovery. Inngest is optional and must be configured with the appropriate event/signing credentials if hosted dispatch is required. Local fallback behavior is not a substitute for verifying worker durability in the intended deployment environment.
+
+## Payments and account usage
+
+The codebase currently contains Razorpay payment routes and account usage/credit logic. Payment checkout, webhook settlement, refunds, and subscriptions require the appropriate server-side test/live credentials and owner-controlled provider configuration. Do not use live payment credentials for local tests.
+
+## Quality checks
+
+Run the checks relevant to your change:
 
 ```bash
 npm run typecheck --prefix server
@@ -140,55 +173,32 @@ npm run test:integration --prefix server
 npm run build --prefix server
 npm run lint --prefix client
 npm run build --prefix client
-npm run eval:live-chat --prefix server
 ```
 
-Integration tests require an isolated disposable PostgreSQL database through `TEST_DATABASE_URL`. Never point test commands at a shared or production database.
+Integration tests require an isolated disposable PostgreSQL database through `TEST_DATABASE_URL`. Never point integration tests at a shared or production database. Live provider evaluations require real provider credentials and a dedicated test workspace/namespace; they are separate from the default unit suite.
 
-`eval:live-chat` is a live certification against the real Groq streaming API, real Ollama embeddings, a real Pinecone test namespace, and a disposable PostgreSQL database. It requires `CHAT_PROVIDER=groq`, `GROQ_API_KEY`, `EMBEDDING_PROVIDER=ollama`, `OLLAMA_BASE_URL`, `PINECONE_API_KEY`, and a test-safe `PINECONE_INDEX`. It creates and removes synthetic users, workspaces, sources, and only the matching Pinecone namespace. It is not a substitute for the unit and integration suites.
+## Repository documentation
 
-## Source scoping and recovery
+The root README is the primary project overview and local setup guide.
 
-Chat and learning artifacts are grounded in exactly one explicitly selected source. Requests must send one scalar `sourceId`; legacy plural payloads and multi-source requests are rejected. Retrieval, prompts, citations, generation, and retries all resolve the same source.
+- [Contributing](CONTRIBUTING.md) — local development, code quality, and contribution conventions.
+- [Attribution](ATTRIBUTION.md) — third-party asset and licensing attribution.
+- [Operations runbook](OPERATIONS_RUNBOOK.md) — operational procedures that remain applicable to a deployment.
+- [Security remediation](SECURITY_REMEDIATION.md) — security decisions and remediation context.
+- [Integration security](INTEGRATION_SECURITY.md) — integration and payment security details.
+- [Source scoping and recovery](SOURCE_SCOPING_AND_RECOVERY.md) — source-binding, retrieval, streaming, and legacy recovery contract.
 
-Conversations and artifacts created before source scoping remain viewable as read-only legacy records. They are never silently rebound. Recovery is an explicit flow that requires one `READY` source, creates a NEW source-bound record, preserves the old record unchanged, and never copies old assistant evidence, content, or citations. Artifact recovery reuses the existing charge, quota, and durable-job path, so repeated recovery does not double-charge.
+Historical phase reports and one-off staging/readiness evidence are not the primary product documentation. They should be retained only when they remain useful for audit or release history, preferably grouped under a dedicated `docs/archive/` directory rather than scattered across the repository root.
 
-See [Source scoping, streaming, and legacy recovery](SOURCE_SCOPING_AND_RECOVERY.md) for the request contract, adaptive System 1/System 2 routing, streaming failure rules, and live certification prerequisites.
+## Security
 
-## Project layout
+- Never commit `.env`, `.env.local`, provider keys, OAuth secrets, database credentials, private certificates, or user data.
+- Keep backend secrets server-side.
+- Use separate credentials and databases for local, staging, and production environments.
+- Treat OAuth callback URLs and trusted origins as explicit deployment configuration.
+- Run tests that mutate data only against disposable databases.
+- Rotate any credential that has been accidentally exposed; deleting a committed secret does not invalidate its previous exposure.
 
-```text
-kairos/
-├── client/       Next.js application
-├── server/       Express API, Prisma schema, migrations and workers
-├── e2e/          End-to-end tests
-├── scripts/      Repository and deployment safety checks
-├── security/     Dependency security evidence
-├── render.staging.yaml
-└── render.yaml
-```
+## License
 
-## Engineering documentation
-
-- [Contributing and local development](CONTRIBUTING.md)
-- [Staging deployment guide](STAGING_DEPLOYMENT.md)
-- [Staging security test plan](STAGING_SECURITY_TESTS.md)
-- [Integration and payment security](INTEGRATION_SECURITY.md)
-- [Background job recovery](BACKGROUND_JOB_RECOVERY.md)
-- [Source scoping, streaming, and legacy recovery](SOURCE_SCOPING_AND_RECOVERY.md)
-- [Operations runbook](OPERATIONS_RUNBOOK.md)
-- [Monitoring and alerting](MONITORING_AND_ALERTING.md)
-- [Database migrations and rollback](MIGRATION_AND_ROLLBACK.md)
-- [Security remediation reference](SECURITY_REMEDIATION.md)
-- [Dependency security remediation](DEPENDENCY_SECURITY_REMEDIATION.md)
-- [Licensing review](LICENSING_REVIEW.md)
-- [Current release readiness](RELEASE_READINESS_REPORT.md)
-- [Source attribution and notices](ATTRIBUTION.md)
-
-## Deployment and release status
-
-The repository is private. The isolated staging configuration is maintained separately in `render.staging.yaml`; do not deploy the production-containing `render.yaml` as part of staging validation.
-
-The latest recorded engineering classification is **C — READY FOR STAGING DEPLOYMENT**. Hosted staging deployment and live acceptance checks remain blocked until authorized platform access and staging resources are available. This is not a production-readiness claim.
-
-Public redistribution remains blocked pending sufficient licensing evidence. Existing source notices are preserved in [ATTRIBUTION.md](ATTRIBUTION.md); this README does not assert an additional license grant.
+Review [LICENSING_REVIEW.md](LICENSING_REVIEW.md) before redistributing this repository. The upstream project history contains conflicting license declarations; do not assume a license grant that has not been resolved by the project owner.
