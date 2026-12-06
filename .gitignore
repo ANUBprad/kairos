@@ -25,7 +25,9 @@ verify_assets.py
 # Golden Valley original image and WebP derivatives
 # These files exist locally for the application but are not tracked in git
 "Golden Valley Between Mountains.png"
+"Golden Valley Sunset Reflection.png"
 client/public/landing/golden-valley-wide.webp
 client/public/landing/golden-valley-footer.webp
 client/public/landing/golden-valley-mobile.webp
 client/public/landing/golden-valley-footer-mobile.webp
+client/public/landing/golden-valley-sunset.webp
