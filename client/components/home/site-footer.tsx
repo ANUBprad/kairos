@@ -23,17 +23,6 @@ const FOOTER_COLUMNS: { heading: string; links: { label: string; href: string }[
   },
 ];
 
-const SCENE_IMAGES = {
-  wide: {
-    back: "/landing/footer-valley-wide.webp",
-    front: "/landing/footer-valley-wide-front.webp",
-  },
-  tall: {
-    back: "/landing/footer-valley-tall.webp",
-    front: "/landing/footer-valley-tall-front.webp",
-  },
-};
-
 export function SiteFooter() {
   const year = new Date().getFullYear();
 
@@ -48,7 +37,6 @@ export function SiteFooter() {
                 textSize="text-[22px]"
                 textColor="text-foreground"
                 iconClassName="text-primary"
-                subtitle="Knowledge workspace"
               />
             </Link>
 
@@ -106,32 +94,14 @@ export function SiteFooter() {
       </div>
 
       <div aria-hidden="true" className="kairos-footer-scene">
-        <picture className="kairos-footer-scene-bg-layer">
-          <source media="(min-width: 768px)" srcSet={SCENE_IMAGES.wide.back} />
-          <img
-            src={SCENE_IMAGES.tall.back}
-            alt=""
-            className="kairos-footer-scene-bg"
-            draggable={false}
-            loading="lazy"
-            decoding="async"
-          />
-        </picture>
-
-        <span className="kairos-footer-wordmark">KAIROS</span>
-
-        <picture className="kairos-footer-scene-front-layer">
-          <source media="(min-width: 768px)" srcSet={SCENE_IMAGES.wide.front} />
-          <img
-            src={SCENE_IMAGES.tall.front}
-            alt=""
-            className="kairos-footer-scene-front"
-            draggable={false}
-            loading="lazy"
-            decoding="async"
-          />
-        </picture>
-
+        <img
+          src="/landing/golden-valley-sunset.webp"
+          alt=""
+          className="kairos-footer-scene-bg"
+          draggable={false}
+          loading="lazy"
+          decoding="async"
+        />
         <div className="kairos-footer-scene-tint" />
         <div className="kairos-footer-scene-fade" />
       </div>
