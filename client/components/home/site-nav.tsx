@@ -6,12 +6,9 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import { ThemeToggle } from "@/components/motion/theme-toggle";
 import { cn } from "@/lib/utils";
-import { GithubIcon } from "./brand-icons";
-import { DOCS_URL, GITHUB_URL } from "./links";
 
 const NAV_LINKS = [
   { href: "/#product", label: "Product" },
-  { href: "/#how-it-works", label: "How it works" },
   { href: "/#features", label: "Features" },
   { href: "/docs", label: "Docs" },
 ];
@@ -112,19 +109,9 @@ export function SiteNav() {
               {link.label}
             </Link>
           ))}
-          {/* GitHub icon removed - Docs kept in main navlinks */}
+          {/* GitHub icon completely removed - Docs kept in main navlinks */}
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-              aria-label="Kairos on GitHub"
-              className="hidden text-foreground-secondary transition-colors hover:text-primary md:inline-flex"
-            >
-              <GithubIcon />
-            </a>
-
             <div className="[&_button]:border-border [&_button]:bg-surface/70 [&_button]:text-foreground [&_button]:hover:bg-surface-hover">
               <ThemeToggle />
             </div>
@@ -163,7 +150,7 @@ export function SiteNav() {
                     </Link>
                   ))}
                   <Link
-                    href={DOCS_URL}
+                    href="/docs"
                     target="_blank"
                     rel="noreferrer noopener"
                     onClick={closeMenu}
@@ -172,27 +159,6 @@ export function SiteNav() {
                     Docs
                     <ArrowUpRight className="size-4" aria-hidden="true" />
                   </Link>
-                  <Link
-                    href={GITHUB_URL}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    onClick={closeMenu}
-                    className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
-                  >
-                    GitHub
-                    <ArrowUpRight className="size-4" aria-hidden="true" />
-                  </Link>
-
-                  <div className="mt-3 flex flex-col gap-2 border-t border-border pt-4">
-                    <Link
-                      href={ctaHref}
-                      onClick={closeMenu}
-                      className="kairos-button kairos-button-secondary justify-between rounded-xl px-3 py-2.5 text-sm"
-                    >
-                      {ctaLabel}
-                      <ArrowUpRight className="size-4" aria-hidden="true" />
-                    </Link>
-                  </div>
                 </div>
               </nav>
             </div>

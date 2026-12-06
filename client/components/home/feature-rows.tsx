@@ -113,7 +113,6 @@ export function FeatureRows() {
         <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-end lg:gap-16">
           <ScrollReveal>
             <div>
-              <p className="kairos-kicker">One library, four ways to use it</p>
               <h2 className="kairos-editorial-title mt-4 text-[34px] sm:text-[46px]">
                 Built for the moment research turns into understanding.
               </h2>

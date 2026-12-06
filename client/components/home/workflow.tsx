@@ -43,7 +43,7 @@ const STAGES: WorkflowStage[] = [
     number: "06",
     title: "Turn research into outputs",
     description:
-      "One library supports a study guide, a structured report and a podcast you can interrupt.",
+      "Collect research and generate study guides, reports and podcasts from your materials.",
   },
 ];
 
@@ -296,7 +296,7 @@ export function Workflow() {
                   <span>Podcast</span>
                 </div>
                 <p className="kairos-workflow-panel-foot">
-                  One library. Multiple useful outputs. Every answer traceable.
+                  Answers are grounded in your workspace material.
                 </p>
               </section>
             </div>

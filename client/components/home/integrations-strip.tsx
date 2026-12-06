@@ -14,9 +14,9 @@ export function IntegrationsStrip() {
             <div>
               <p className="kairos-kicker">Connected research</p>
               <h2 className="kairos-editorial-title mt-4 text-[34px] sm:text-[44px]">
-                One library, however
+                Organized research
                 <br />
-                your sources arrive.
+                in one library
               </h2>
             </div>
             <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
