@@ -1,11 +1,9 @@
-import { Metadata } from "next";
-import { AuthLayout } from "@/features/auth";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Log in",
-  description: "Sign in to continue your Kairos research workspaces.",
-};
+// Authentication has been removed from Kairos.
+// Visitors are directed to the dashboard directly.
 
 export default function LoginPage() {
-  return <AuthLayout mode="login" />;
+  redirect("/dashboard");
+  return null;
 }

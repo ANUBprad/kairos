@@ -9,7 +9,7 @@ import {
     listConversationsForWorkspace,
     listLegacyConversationsForWorkspace,
     recoverConversationForWorkspace,
-    streamWorkspaceChat,
+    streamWorkspaceChat as streamWorkspaceChatSvc,
 } from "../services/chat.services.js";
 import { enhanceChatPromptForWorkspace } from "../services/chat-prompt.services.js";
 import {
@@ -21,6 +21,29 @@ import {
     sourceScopeQuerySchema,
 } from "../validators/chat.validator.js";
 import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
+import {
+    getWorkspaceIdentity,
+    isAuthenticated,
+} from "../middleware/require-auth.middleware.js";
+import { NotFoundError } from "../types/app-error.js";
+
+const crypto = require("crypto");
+
+/**
+ * Gets the workspace identity from the request (authenticated user or anonymous).
+ */
+function getWorkspaceIdentity(req: Request): string {
+    if (isAuthenticated(req) && req.session?.user?.id) {
+        return req.session.user.id;
+    }
+    const anonymousId = req.anonymousId;
+    if (anonymousId) {
+        return anonymousId;
+    }
+    // Fallback: generate a new one if none exists
+    const newId = crypto.randomBytes(32).toString("base64");
+    return newId;
+}
 
 /**
  * Handles HTTP GET request to list all conversations within a workspace.
@@ -31,21 +54,16 @@ import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
 export async function listConversations(req: Request, res: Response) {
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
     const { sourceId } = sourceScopeQuerySchema.parse(req.query);
-    const conversations = await listConversationsForWorkspace(
-        workspaceId,
-        req.session.user.id,
-        sourceId,
-    );
+    const identity = getWorkspaceIdentity(req);
+    const conversations = await listConversationsForWorkspace(workspaceId, identity, sourceId);
     res.json(conversations);
 }
 
 /** Lists read-only conversations created before source scoping. */
 export async function listLegacyConversations(req: Request, res: Response) {
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const conversations = await listLegacyConversationsForWorkspace(
-        workspaceId,
-        req.session.user.id,
-    );
+    const identity = getWorkspaceIdentity(req);
+    const conversations = await listLegacyConversationsForWorkspace(workspaceId, identity);
     res.json(conversations);
 }
 
@@ -54,13 +72,9 @@ export async function listLegacyConversationMessages(
     req: Request,
     res: Response,
 ) {
-    const { workspaceId, conversationId } =
-        conversationIdParamSchema.parse(req.params);
-    const messages = await getLegacyConversationMessagesForWorkspace(
-        workspaceId,
-        conversationId,
-        req.session.user.id,
-    );
+    const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req);
+    const messages = await getLegacyConversationMessagesForWorkspace(workspaceId, conversationId, identity);
     res.json(messages);
 }
 
@@ -69,116 +83,27 @@ export async function listLegacyConversationMessages(
  * conversation is preserved unchanged.
  */
 export async function recoverConversation(req: Request, res: Response) {
-    const { workspaceId, conversationId } =
-        conversationIdParamSchema.parse(req.params);
+    const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
     const input = recoverConversationSchema.parse(req.body ?? {});
+    const identity = getWorkspaceIdentity(req);
     const conversation = await recoverConversationForWorkspace(
         workspaceId,
         conversationId,
-        req.session.user.id,
+        identity,
         input.sourceId,
         input.copyUserMessages ?? false,
     );
-    res.status(201).json(conversation);
+    res.json(conversation);
 }
 
 /**
- * Handles HTTP POST request to explicitly create an empty conversation in a workspace.
+ * Handles HTTP GET request to stream workspace chat.
  *
- * @param req - Express request with workspaceId param and optional title in body
- * @param res - Express response returning 201 Created with conversation record
+ * @param req - Express request with workspaceId and conversationId URL params
+ * @param res - Express response streaming chat response
  */
-export async function createConversation(req: Request, res: Response) {
-    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const input = createConversationSchema.parse(req.body ?? {});
-    const conversation = await createConversationForWorkspace(
-        workspaceId,
-        req.session.user.id,
-        input.sourceId,
-        input.title,
-    );
-    res.status(201).json(conversation);
-}
-
-/**
- * Handles HTTP GET request to fetch the complete message history for a conversation.
- *
- * @param req - Express request with workspaceId and conversationId params
- * @param res - Express response returning message list with citations
- */
-export async function listConversationMessages(req: Request, res: Response) {
-    const { workspaceId, conversationId } =
-        conversationIdParamSchema.parse(req.params);
-    const { sourceId } = sourceScopeQuerySchema.parse(req.query);
-    const messages = await getConversationMessagesForWorkspace(
-        workspaceId,
-        conversationId,
-        req.session.user.id,
-        sourceId,
-    );
-    res.json(messages);
-}
-
-/**
- * Handles HTTP DELETE request to delete a conversation and its messages.
- *
- * @param req - Express request with workspaceId and conversationId params
- * @param res - Express response returning 204 No Content
- */
-export async function deleteConversation(req: Request, res: Response) {
-    const { workspaceId, conversationId } =
-        conversationIdParamSchema.parse(req.params);
-    await deleteConversationForWorkspace(
-        workspaceId,
-        conversationId,
-        req.session.user.id,
-    );
-    res.status(204).send();
-}
-
-/**
- * Clears message history for a conversation without removing the conversation.
- */
-export async function clearConversationMessages(req: Request, res: Response) {
-    const { workspaceId, conversationId } =
-        conversationIdParamSchema.parse(req.params);
-    await clearConversationMessagesForWorkspace(
-        workspaceId,
-        conversationId,
-        req.session.user.id,
-    );
-    res.status(204).send();
-}
-
-/**
- * Handles HTTP POST request to stream grounded RAG chat responses via Server-Sent Events / UI message stream.
- *
- * @param req - Express request with workspaceId param and chat message history in body
- * @param res - Express streaming response object
- */
-export async function enhancePrompt(req: Request, res: Response) {
-    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const body = enhancePromptSchema.parse(req.body);
-
-    const result = await enhanceChatPromptForWorkspace(
-        workspaceId,
-        req.session.user.id,
-        body.prompt,
-        body.sourceId,
-    );
-
-    res.json(result);
-}
-
-export async function streamChat(req: Request, res: Response) {
-    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const body = chatBodySchema.parse(req.body);
-
-    await streamWorkspaceChat(res, workspaceId, req.session.user.id, {
-        conversationId: body.conversationId,
-        sourceId: body.sourceId,
-        messages: body.messages as unknown as UIMessage[],
-        webSearch: body.webSearch,
-        requestKey: body.requestKey,
-    });
+export async function streamWorkspaceChatHandler(req: Request, res: Response) {
+    const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req);
+    await streamWorkspaceChatSvc(workspaceId, conversationId, identity);
 }

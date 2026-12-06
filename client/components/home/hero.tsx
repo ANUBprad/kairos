@@ -3,10 +3,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 
-interface HeroProps {
-  isAuthenticated?: boolean;
-}
-
 const HERO_IMAGE = "/landing/golden-valley-wide.webp";
 
 const SOURCES = [
@@ -18,7 +14,7 @@ const SOURCES = [
   "Markdown",
 ];
 
-export function Hero({ isAuthenticated = false }: HeroProps) {
+export function Hero() {
   return (
     <section
       id="landing-hero"
@@ -57,10 +53,10 @@ export function Hero({ isAuthenticated = false }: HeroProps) {
 
           <div className="kairos-hero-actions">
             <Link
-              href={isAuthenticated ? "/dashboard" : "/signup"}
+              href="/dashboard"
               className="kairos-button kairos-button-primary kairos-hero-cta"
             >
-              {isAuthenticated ? "Open dashboard" : "Get Started"}
+              Get Started
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
             <Link href="#product" className="kairos-hero-cta-secondary">

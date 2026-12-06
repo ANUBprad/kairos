@@ -9,18 +9,13 @@ import { cn } from "@/lib/utils";
 import { GithubIcon } from "./brand-icons";
 import { DOCS_URL, GITHUB_URL } from "./links";
 
-interface SiteNavProps {
-  isAuthenticated?: boolean;
-}
-
 const NAV_LINKS = [
   { href: "/#product", label: "Product" },
   { href: "/#features", label: "Features" },
   { href: "/#workflow", label: "How it works" },
-  { href: "/pricing", label: "Pricing" },
 ];
 
-export function SiteNav({ isAuthenticated = false }: SiteNavProps) {
+export function SiteNav() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [showDashboardCta, setShowDashboardCta] = useState(false);
@@ -76,8 +71,9 @@ export function SiteNav({ isAuthenticated = false }: SiteNavProps) {
     return () => media.removeEventListener("change", closeOnDesktop);
   }, []);
 
-  const ctaHref = isAuthenticated ? "/dashboard" : "/signup";
-  const ctaLabel = isAuthenticated ? "Dashboard" : "Get started";
+  // Always show Dashboard CTA since auth is removed
+  const ctaHref = "/dashboard";
+  const ctaLabel = "Dashboard";
   const closeMenu = () => setIsMenuOpen(false);
 
   return (
@@ -141,38 +137,13 @@ export function SiteNav({ isAuthenticated = false }: SiteNavProps) {
             <ThemeToggle />
           </div>
 
-          {!isAuthenticated ? (
-            <Link
-              href="/login"
-              className="hidden rounded-full px-3 py-2 text-[13px] font-medium text-foreground-secondary transition-colors hover:text-primary sm:inline-flex"
-            >
-              Sign in
-            </Link>
-          ) : null}
-
           <Link
             href={ctaHref}
-            className="kairos-button kairos-button-primary hidden px-4 py-2 text-[13px] sm:inline-flex"
+            className="kairos-button kairos-button-primary px-4 py-2 text-[13px] sm:inline-flex"
           >
             {ctaLabel}
             <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </Link>
-
-          <button
-            ref={menuButtonRef}
-            type="button"
-            onClick={() => setIsMenuOpen((open) => !open)}
-            aria-label={isMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-            aria-expanded={isMenuOpen}
-            aria-controls="mobile-navigation"
-            className="inline-flex size-9 items-center justify-center rounded-full border border-border bg-surface/70 text-foreground transition-colors hover:bg-surface-hover hover:text-primary lg:hidden"
-          >
-            {isMenuOpen ? (
-              <X className="size-4" aria-hidden="true" />
-            ) : (
-              <Menu className="size-4" aria-hidden="true" />
-            )}
-          </button>
         </div>
       </div>
 
@@ -221,16 +192,6 @@ export function SiteNav({ isAuthenticated = false }: SiteNavProps) {
                 </a>
 
                 <div className="mt-3 flex flex-col gap-2 border-t border-border pt-4">
-                  {!isAuthenticated ? (
-                    <Link
-                      href="/login"
-                      onClick={closeMenu}
-                      className="kairos-button kairos-button-secondary justify-between rounded-xl px-3 py-2.5 text-sm"
-                    >
-                      Sign in
-                      <ArrowUpRight className="size-4" aria-hidden="true" />
-                    </Link>
-                  ) : null}
                   <Link
                     href={ctaHref}
                     onClick={closeMenu}

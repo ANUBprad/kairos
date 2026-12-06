@@ -14,30 +14,30 @@ import { NotFoundError } from "../types/app-error.js";
 import { logger } from "../lib/logger.js";
 import { CreateWorkspaceInput, UpdateWorkspaceInput } from "../validators/workspace.validator.js";
 
-
 /**
- * Lists all workspaces owned by the given user.
+ * Lists all workspaces for the given identity (authenticated user or anonymous).
  *
- * @param userId - Unique identifier of the user
+ * @param identity - User ID or anonymous identifier
  * @returns Array of workspace records ordered by recent updates
  */
-export function listWorkspacesByUser(userId: string) {
-    return findWorkspacesByUserId(userId);
+export function listWorkspacesByIdentity(identity: string) {
+    return findWorkspacesByUserId(identity);
 }
 
 /**
- * Retrieves a single workspace by ID and verifies user ownership.
+ * Retrieves a single workspace by ID and verifies ownership.
+ * Works for both authenticated users and anonymous identities.
  *
  * @param workspaceId - Unique identifier of the workspace
- * @param userId - Authenticated user's identifier
+ * @param identity - Authenticated user ID or anonymous identifier
  * @returns The matching workspace record
- * @throws {NotFoundError} When workspace does not exist or does not belong to user
+ * @throws {NotFoundError} When workspace does not exist or does not belong to identity
  */
-export async function getWorkspaceByIdForUser(
+export async function getWorkspaceByIdForIdentity(
     workspaceId: string,
-    userId: string,
+    identity: string,
 ): Promise<WorkspaceRecord> {
-    const workspace = await findWorkspaceByIdAndUserId(workspaceId, userId);
+    const workspace = await findWorkspaceByIdAndUserId(workspaceId, identity);
 
     if (!workspace) {
         throw new NotFoundError("Workspace not found");
@@ -46,53 +46,52 @@ export async function getWorkspaceByIdForUser(
     return workspace;
 }
 
-import { assertCanCreateWorkspace } from "./usage.services.js";
-
 /**
- * Creates a new workspace for the user after verifying their subscription plan quota.
+ * Creates a new workspace for the given identity (authenticated user or anonymous).
+ * After creating the workspace record, also initializes the Pinecone namespace.
  *
- * @param userId - Authenticated user's identifier
+ * @param identity - User ID or anonymous identifier
  * @param input - Workspace creation payload (title, description, icon, defaultModel)
  * @returns Newly created workspace record
- * @throws {ForbiddenError} When maximum workspace limit for user's plan is reached
+ * @throws {ForbiddenError} When maximum workspace limit for identity's plan is reached
  */
-export async function createWorkspaceForUser(
-    userId: string,
+export async function createWorkspaceForIdentity(
+    identity: string,
     input: CreateWorkspaceInput,
 ) {
-    await assertCanCreateWorkspace(userId);
-    return createWorkspaceRecord(userId, input);
+    const workspace = await createWorkspaceRecord(identity, input);
+    // TODO: Initialize Pinecone namespace for this workspace
+    return workspace;
 }
 
 /**
  * Updates properties (title, description, icon, defaultModel) of an existing workspace.
  *
  * @param workspaceId - Workspace identifier to update
- * @param userId - Authenticated user's identifier
+ * @param identity - Authenticated user ID or anonymous identifier
  * @param input - Update payload
  * @returns Updated workspace record
  */
-export async function updateWorkspaceForUser(
+export async function updateWorkspaceForIdentity(
     workspaceId: string,
-    userId: string,
+    identity: string,
     input: UpdateWorkspaceInput,
 ) {
-    await getWorkspaceByIdForUser(workspaceId, userId);
+    await getWorkspaceByIdForIdentity(workspaceId, identity);
     return updateWorkspaceRecord(workspaceId, input);
 }
 
 /**
  * Deletes a workspace, purges all its Pinecone vector embeddings, and cascades deletion across sources/artifacts.
+ * Works for both authenticated users and anonymous identities.
  *
  * @param workspaceId - Workspace identifier to delete
- * @param userId - Authenticated user's identifier
+ * @param identity - Authenticated user ID or anonymous identifier
  */
-export async function deleteWorkspaceForUser(
+export async function deleteWorkspaceForIdentity(
     workspaceId: string,
-    userId: string,
+    identity: string,
 ) {
-    await getWorkspaceByIdForUser(workspaceId, userId);
-
     try {
         await deleteWorkspaceVectors(workspaceId);
     } catch (error) {

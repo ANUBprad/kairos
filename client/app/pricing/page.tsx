@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { ArrowRight, ChevronDown } from "lucide-react";
-import { getSession } from "@/features/auth/lib/auth-server";
 import { SiteNav, SiteFooter } from "@/components/home";
 import { PricingPlans } from "@/features/billing/components/pricing-plans";
 
 export const metadata = {
   title: "Pricing & Credits — Kairos",
   description:
-    "Pay-as-you-go credits for research. Free credits arrive each server-defined window, one-time credit packs never expire, and plan access is a finite one-time purchase — no recurring subscription.",
+    "Kairos spends credits on generation: uploads, cited answers, artifacts and audio. Free credits arrive in server-defined windows, while one-time packs stay in your account until you use them.",
 };
 
 const PRICING_FAQS = [
@@ -43,15 +42,10 @@ const PRICING_FAQS = [
   },
 ];
 
-export default async function PricingPage() {
-  const session = await getSession();
-  const isAuthenticated = !!session;
-  const startHref = isAuthenticated ? "/dashboard" : "/signup";
-  const startLabel = isAuthenticated ? "Open dashboard" : "Start researching";
-
+export default function PricingPage() {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <SiteNav isAuthenticated={isAuthenticated} />
+      <SiteNav />
 
       <main className="kairos-aurora relative flex-1 overflow-hidden">
         <div className="kairos-grid pointer-events-none absolute inset-x-0 top-0 h-[420px] opacity-40" />
@@ -59,7 +53,9 @@ export default async function PricingPage() {
         <div className="kairos-section-wrap relative pb-24 pt-32 sm:pt-40">
           <header className="max-w-3xl">
             <span className="kairos-kicker">Pricing / Credits</span>
-            <h1 className="kairos-editorial-title mt-6 text-[44px] sm:text-[64px] lg:text-[72px]">
+            <h1
+              className="kairos-editorial-title mt-6 text-[44px] sm:text-[64px] lg:text-[72px]"
+            >
               Credits for the work,
               <br />
               <span className="text-primary">not the calendar.</span>
@@ -70,8 +66,11 @@ export default async function PricingPage() {
               while one-time packs stay in your account until you use them.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href={startHref} className="kairos-button kairos-button-primary">
-                {startLabel}
+              <Link
+                href="/dashboard"
+                className="kairos-button kairos-button-primary"
+              >
+                Get Started
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <Link href="#pricing-plans" className="kairos-button kairos-button-secondary">
@@ -95,7 +94,10 @@ export default async function PricingPage() {
             <PricingPlans variant="page" showHeader={false} />
           </section>
 
-          <section className="mt-20 grid gap-8 border-t border-border pt-10 lg:grid-cols-[0.8fr_1.2fr]" aria-labelledby="how-pricing-works">
+          <section
+            className="mt-20 grid gap-8 border-t border-border pt-10 lg:grid-cols-[0.8fr_1.2fr]"
+            aria-labelledby="how-pricing-works"
+          >
             <div>
               <p className="kairos-eyebrow">How it works</p>
               <h2
@@ -146,7 +148,9 @@ export default async function PricingPage() {
             <div className="mt-2">
               {PRICING_FAQS.map((item) => (
                 <details key={item.question}>
-                  <summary className="flex items-center justify-between gap-6 py-5 text-sm font-medium">
+                  <summary
+                    className="flex items-center justify-between gap-6 py-5 text-sm font-medium"
+                  >
                     {item.question}
                     <ChevronDown
                       className="size-4 shrink-0 text-primary transition-transform duration-200 motion-reduce:transition-none"
@@ -161,7 +165,10 @@ export default async function PricingPage() {
             </div>
           </section>
 
-          <section className="kairos-panel mt-20 overflow-hidden p-8 text-center sm:p-12" aria-labelledby="pricing-final-cta">
+          <section
+            className="kairos-panel mt-20 overflow-hidden p-8 text-center sm:p-12"
+            aria-labelledby="pricing-final-cta"
+          >
             <p className="kairos-kicker">Get started</p>
             <h2
               id="pricing-final-cta"
@@ -175,8 +182,8 @@ export default async function PricingPage() {
               Create a workspace and see what Kairos can answer from your own
               library.
             </p>
-            <Link href={startHref} className="kairos-button kairos-button-primary mt-7">
-              {startLabel}
+            <Link href="/dashboard" className="kairos-button kairos-button-primary mt-7">
+              Get Started
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </section>

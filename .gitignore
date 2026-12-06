@@ -6,6 +6,18 @@ playwright/.cache/
 .env.local
 .pinecone-reindex-progress.json
 
+# Implementation documentation
+IMPLEMENTATION_COMPLETE
+IMPLEMENTATION_SUMMARY.md
+
 # Generated local podcast/interruption audio (dev-only fallback storage)
 server/uploads/podcasts/
 *.mp3
+
+# Generated asset scripts
+create_golden_image.py
+create_webp_assets.py
+
+# Test files
+test_hero.py
+verify_assets.py

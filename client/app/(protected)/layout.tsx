@@ -1,22 +1,14 @@
 import { redirect } from "next/navigation";
-import { getSessionState } from "@/features/auth/lib/auth-server";
-import { SessionRateLimitNotice } from "@/features/auth/components/session-rate-limit-notice";
-import { authRoutes } from "@/features/auth/lib/auth-routes";
 
-export default async function ProtectedRouteLayout({
+// Note: Authentication has been removed from Kairos.
+// This layout now renders children without session enforcement.
+// Users can access all routes without signing in.
+
+export default function ProtectedRouteLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { session, rateLimited, retryAfterSeconds } = await getSessionState();
-
-  if (!session && !rateLimited) {
-    redirect(authRoutes.login);
-  }
-
-  if (rateLimited) {
-    return <SessionRateLimitNotice retryAfterSeconds={retryAfterSeconds} />;
-  }
-
+  // No longer checking session - all routes are public
   return <>{children}</>;
 }

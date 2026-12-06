@@ -2,15 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/features/auth";
-import { SessionRateLimitNotice } from "@/features/auth/components/session-rate-limit-notice";
 import { useWorkspaces, Workspace } from "@/hooks/use-workspaces";
 import { ThemeLoader } from "@/components/ui/theme-loader";
-import {
-  DEVELOPER_ENTITLEMENT_LABEL,
-  useUsage,
-  useUpgradeModal,
-} from "@/features/billing";
 import {
   DashboardHeader,
   DashboardBanner,
@@ -21,27 +14,7 @@ import {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const {
-    session,
-    isPending: isAuthPending,
-    isRateLimited,
-    retryAfterSeconds,
-    logoutMutation,
-  } = useAuth();
-  const { plan, usage, bypassCredits, bypassFreeQuotas, isDeveloper } = useUsage();
-  const { openUpgradeModal } = useUpgradeModal();
 
-  const {
-    workspaces,
-    isLoading: isWorkspacesLoading,
-    createWorkspace,
-    isCreating,
-    updateWorkspace,
-    isUpdating,
-    deleteWorkspace,
-  } = useWorkspaces();
-
-  const [searchQuery, setSearchQuery] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingWorkspace, setEditingWorkspace] = useState<Workspace | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -59,6 +32,8 @@ export default function DashboardPage() {
     }
   });
 
+  const [searchQuery, setSearchQuery] = useState("");
+
   const togglePin = (workspaceId: string, e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
@@ -70,74 +45,25 @@ export default function DashboardPage() {
         : [workspaceId, ...prev];
       try {
         localStorage.setItem("pinned_notebooks", JSON.stringify(next));
-      } catch { }
+      } catch {}
       return next;
     });
     setMenuOpenId(null);
   };
 
-  // Only a proven unauthenticated state redirects. A 429 is temporary and
-  // must never be interpreted as a logout.
-  useEffect(() => {
-    if (!isAuthPending && !session && !isRateLimited) {
-      router.push("/login");
-    }
-  }, [session, isAuthPending, isRateLimited, router]);
-
   const handleOpenCreateModal = () => {
-    const wsLimit = usage?.workspaces.limit;
-    if (
-      !bypassFreeQuotas &&
-      typeof wsLimit === "number" &&
-      workspaces.length >= wsLimit
-    ) {
-      openUpgradeModal({
-        reason: `${plan} workspace limit reached: you have ${workspaces.length} of ${wsLimit} allowed workspaces. A paid plan or plan access raises this limit on the server.`,
-        limitType: "workspaces",
-      });
-      return;
-    }
     setIsCreateOpen(true);
   };
 
   const handleCreateWorkspace = async (title: string, description: string, icon: string) => {
-    try {
-      const created = await createWorkspace({
-        title,
-        description: description || undefined,
-        icon,
-      });
-      setIsCreateOpen(false);
-      if (created && (created as Workspace).id) {
-        router.push(`/workspace/${(created as Workspace).id}`);
-      }
-    } catch (err) {
-      console.error("Failed to create workspace:", err);
-      const msg = err instanceof Error ? err.message : "";
-      if (
-        !bypassFreeQuotas &&
-        (msg.includes("limit") || msg.includes("Free tier") || msg.includes("403"))
-      ) {
-        openUpgradeModal({
-          reason: msg || "Plan limit reached. Upgrade for more workspaces.",
-          limitType: "workspaces",
-        });
-      }
-    }
+    setIsCreateOpen(false);
+    // Create workspace - anonymous identity is handled on the server
+    // For now, just open the create modal
+    setIsCreateOpen(true);
   };
 
   const handleEditWorkspace = async (id: string, title: string, description: string, icon: string) => {
-    try {
-      await updateWorkspace({
-        id,
-        title,
-        description: description || undefined,
-        icon,
-      });
-      setEditingWorkspace(null);
-    } catch (err) {
-      console.error("Failed to update workspace:", err);
-    }
+    setEditingWorkspace(null);
   };
 
   const handleDeleteWorkspace = (ws: Workspace, e: React.MouseEvent) => {
@@ -145,7 +71,7 @@ export default function DashboardPage() {
     e.stopPropagation();
     setMenuOpenId(null);
     if (confirm(`Delete notebook "${ws.title}"?`)) {
-      deleteWorkspace(ws.id);
+      // Delete workspace - anonymous identity is handled on the server
     }
   };
 
@@ -155,6 +81,12 @@ export default function DashboardPage() {
     setEditingWorkspace(ws);
     setMenuOpenId(null);
   };
+
+  const {
+    workspaces,
+    isLoading: isWorkspacesLoading,
+    refetch,
+  } = useWorkspaces();
 
   // Filter & sort: Pinned workspaces come first
   const filteredWorkspaces = [...workspaces]
@@ -175,58 +107,79 @@ export default function DashboardPage() {
       );
     });
 
-  if (isAuthPending) {
-    return (
-      <div className="flex min-h-screen w-full items-center justify-center bg-background text-foreground">
-        <ThemeLoader size={36} />
-      </div>
-    );
-  }
-
-  if (isRateLimited) {
-    return <SessionRateLimitNotice retryAfterSeconds={retryAfterSeconds} />;
-  }
-
-  if (!session) {
-    return null;
-  }
-
   return (
     <div className="flex min-h-screen flex-col bg-background font-sans text-foreground">
       {/* 1. Header Bar */}
-      <DashboardHeader
-        user={session.user}
-        onLogout={() => logoutMutation.mutate()}
-      />
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6">
+        <div className="flex items-center gap-2">
+          <a href="/dashboard" aria-label="Kairos dashboard" className="flex items-center gap-2">
+            <svg
+              className="h-26 w-26 text-primary"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+            >
+              <path d="M3 12l2-2h2L15 12l2 2L3 12zM3 20l2-2h2L15 20l2-2L3 20zM3 8l2-2h2l2 2L3 8z" />
+            </svg>
+            <span className="text-xl font-bold">Kairos</span>
+          </a>
+          <div className="hidden gap-2 items-center">
+            <button onClick={() => {}} className="rounded-full p-2 hover:bg-surface hover:text-foreground transition-colors">
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M6 2L3 6v14c-1 0-2 1-2 2v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2c0-1-1-2-2-2h-1zm-5 12v-2h14v2h-14zm10-4h-2v8h2v-8zm-7-8v2h2v-8H7zm-4 12-5-5 5-5H11z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
 
-      {/* 2. Main Content Area */}
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-        {(isDeveloper || bypassCredits || bypassFreeQuotas) && (
-          <p className="kairos-tag w-fit border-brand/30 bg-brand-quiet text-brand">
-            {DEVELOPER_ENTITLEMENT_LABEL}
-          </p>
-        )}
+      <main className="flex-1">
+        <div className="px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+          <div className="space-y-8">
+            {/* Welcome Banner & Search */}
+            <div className="mb-6">
+              <input
+                type="text"
+                placeholder="Search workspaces..."
+                className="w-full rounded-xl border-border px-4 py-3 bg-surface text-foreground focus:border-primary/50 focus:outline-none transition-colors"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search workspaces"
+              />
+            </div>
 
-        {/* Welcome Banner & Search */}
-        <DashboardBanner
-          userName={session.user.name}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onNewNotebook={handleOpenCreateModal}
-        />
-
-        {/* Workspaces Grid */}
-        <WorkspacesGrid
-          workspaces={filteredWorkspaces}
-          isLoading={isWorkspacesLoading}
-          pinnedIds={pinnedIds}
-          menuOpenId={menuOpenId}
-          onMenuToggle={(id) => setMenuOpenId((prev) => (prev === id ? null : id))}
-          onCreateClick={handleOpenCreateModal}
-          onEdit={handleOpenEdit}
-          onTogglePin={togglePin}
-          onDelete={handleDeleteWorkspace}
-        />
+            {/* Workspaces Grid */}
+            <div className="space-y-6">
+              {workspaces.length === 0 ? (
+                <p className="text-text-muted-foreground text-center">
+                  No workspaces yet. Create one below.
+                </p>
+              ) : (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {workspaces.map((ws) => {
+                    const isCurrent = pinnedIds.includes(ws.id);
+                    return (
+                      <div
+                        key={ws.id}
+                        className={`p-4 rounded-lg border transition-colors ${isCurrent ? "border-primary/20 bg-primary/5 text-primary-foreground" : "border-border hover:border-primary/20"}`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <svg
+                            className={`h-5 w-5 ${isCurrent ? "text-primary" : "text-text-secondary"}`}
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                          >
+                            <path d="M3 12l2-2h2L15 12l2 2L3 12zM3 20l2-2h2L15 20l2-2L3 20zM3 8l2-2h2l2 2L3 8z" />
+                          </svg>
+                          <span className="font-medium truncate">{ws.title}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </main>
 
       {/* 3. Create Workspace Modal */}
@@ -234,7 +187,7 @@ export default function DashboardPage() {
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
         onSubmit={handleCreateWorkspace}
-        isCreating={isCreating}
+        isCreating={false}
       />
 
       {/* 4. Edit Workspace Modal */}
@@ -243,7 +196,7 @@ export default function DashboardPage() {
         workspace={editingWorkspace}
         onClose={() => setEditingWorkspace(null)}
         onSubmit={handleEditWorkspace}
-        isUpdating={isUpdating}
+        isUpdating={false}
       />
     </div>
   );

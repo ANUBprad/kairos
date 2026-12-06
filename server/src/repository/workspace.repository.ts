@@ -27,7 +27,7 @@ export type WorkspaceRecord = {
 /**
  * Queries all workspaces owned by a user, sorted by most recently updated.
  *
- * @param userId - Unique identifier of the user
+ * @param userId - Unique identifier of the user (can be authenticated user ID or anonymous identifier)
  * @returns Promise resolving to a list of workspace records
  */
 export function findWorkspacesByUserId(userId: string) {
@@ -40,10 +40,10 @@ export function findWorkspacesByUserId(userId: string) {
 }
 
 /**
- * Queries a single workspace record by ID and user ID.
+ * Queries a single workspace record by ID and user/group ID.
  *
  * @param workspaceId - Unique identifier of the workspace
- * @param userId - Unique identifier of the user
+ * @param userId - Owner's identifier (can be authenticated user ID or anonymous identifier)
  * @returns Promise resolving to matching workspace record or null
  */
 export function findWorkspaceByIdAndUserId(
@@ -59,7 +59,7 @@ export function findWorkspaceByIdAndUserId(
 /**
  * Inserts a new workspace record for a user in PostgreSQL.
  *
- * @param userId - Owner's user identifier
+ * @param userId - Owner's user identifier (can be authenticated user ID or anonymous identifier)
  * @param data - Workspace parameters (title, description, icon, defaultModel)
  * @returns Promise resolving to the newly created workspace record
  */
