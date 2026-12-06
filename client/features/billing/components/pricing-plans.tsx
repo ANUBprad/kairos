@@ -14,9 +14,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { useSession } from "@/features/auth/lib/auth-client";
-import { useRazorpayCheckout } from "../hooks/use-razorpay";
 import { useUsage } from "../hooks/use-usage";
+import { useRazorpayCheckout } from "../hooks/use-razorpay";
 import {
   ALLOWED_CREDIT_AMOUNTS_INR,
   CREDIT_COSTS,
@@ -91,7 +90,6 @@ export function PricingPlans({
   onCheckoutSuccess,
 }: PricingPlansProps) {
   const router = useRouter();
-  const { data: session } = useSession();
   const {
     credits,
     windowCredits,
@@ -107,16 +105,10 @@ export function PricingPlans({
   const [isCustom, setIsCustom] = useState<boolean>(false);
 
   const isEmbedded = variant === "embedded";
-  const isAuthenticated = !!session?.user;
 
-  const requireAuth = () => {
-    if (isAuthenticated) return true;
-    router.push(`/login?redirect=${encodeURIComponent("/pricing")}`);
-    return false;
-  };
+  const CREDIT_ACTIONS_ORDERED = [...CREDIT_ACTIONS];
 
   const handleBuy = (amount: number) => {
-    if (!requireAuth()) return;
     const allowedAmount = snapToAllowedCreditAmount(amount);
     setCustomAmount(allowedAmount);
     checkout({
@@ -126,7 +118,7 @@ export function PricingPlans({
   };
 
   const handlePlanBuy = (plan: PlanType) => {
-    if (plan === "FREE" || !requireAuth()) return;
+    if (plan === "FREE") return;
     checkout({
       plan,
       onSuccess: onCheckoutSuccess,
@@ -164,38 +156,36 @@ export function PricingPlans({
         </header>
       )}
 
-      {(isAuthenticated || isDeveloper) && (
-        <section className="kairos-panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Current credits">
-          <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
-            <span>
-              {windowCredits.toLocaleString("en-IN")} /{" "}
-              {windowAllowance.toLocaleString("en-IN")} free-window credits
+      <section className="kairos-panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Current credits">
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
+          <span>
+            {windowCredits.toLocaleString("en-IN")} /{" "}
+            {windowAllowance.toLocaleString("en-IN")} free-window credits
+          </span>
+          <span>
+            <strong className="font-semibold text-primary">
+              {paidCredits.toLocaleString("en-IN")}
+            </strong>{" "}
+            paid credits
+          </span>
+          <span>{credits.toLocaleString("en-IN")} total</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {nextCreditResetAt && (
+            <span className="kairos-tag">
+              Next reset{" "}
+              <time dateTime={nextCreditResetAt} className="text-foreground">
+                {formatUtcInstant(nextCreditResetAt)}
+              </time>
             </span>
-            <span>
-              <strong className="font-semibold text-primary">
-                {paidCredits.toLocaleString("en-IN")}
-              </strong>{" "}
-              paid credits
+          )}
+          {isDeveloper && (
+            <span className="kairos-tag border-primary/30 bg-brand-quiet text-primary">
+              {DEVELOPER_ENTITLEMENT_LABEL}
             </span>
-            <span>{credits.toLocaleString("en-IN")} total</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {nextCreditResetAt && (
-              <span className="kairos-tag">
-                Next reset{" "}
-                <time dateTime={nextCreditResetAt} className="text-foreground">
-                  {formatUtcInstant(nextCreditResetAt)}
-                </time>
-              </span>
-            )}
-            {isDeveloper && (
-              <span className="kairos-tag border-primary/30 bg-brand-quiet text-primary">
-                {DEVELOPER_ENTITLEMENT_LABEL}
-              </span>
-            )}
-          </div>
-        </section>
-      )}
+          )}
+        </div>
+      </section>
 
       <section className="space-y-5" aria-label="Credit costs by action">
         <div className="pricing-section-head">
@@ -211,7 +201,7 @@ export function PricingPlans({
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {CREDIT_ACTIONS.map((action) => (
+          {CREDIT_ACTIONS_ORDERED.map((action) => (
             <div key={action.label} className="kairos-panel p-4">
               <action.icon className="size-4 text-primary" aria-hidden="true" />
               <p className="mt-4 text-xs text-muted-foreground">{action.label}</p>
@@ -353,6 +343,7 @@ export function PricingPlans({
                 <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
                   {plan.description}
                 </p>
+
                 <ul className="mt-4 flex-1 space-y-2 text-xs text-muted-foreground">
                   {plan.features.map((feature) => (
                     <li key={feature} className="flex items-start gap-2">

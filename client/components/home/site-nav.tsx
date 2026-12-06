@@ -11,8 +11,9 @@ import { DOCS_URL, GITHUB_URL } from "./links";
 
 const NAV_LINKS = [
   { href: "/#product", label: "Product" },
+  { href: "/#how-it-works", label: "How it works" },
   { href: "/#features", label: "Features" },
-  { href: "/#workflow", label: "How it works" },
+  { href: "/docs", label: "Docs" },
 ];
 
 export function SiteNav() {
@@ -111,98 +112,90 @@ export function SiteNav() {
               {link.label}
             </Link>
           ))}
-          <a
-            href={DOCS_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-[13px] font-medium text-foreground-secondary transition-colors hover:text-primary"
-          >
-            Docs
-            <ArrowUpRight className="size-3" aria-hidden="true" />
-          </a>
+          {/* GitHub icon removed - Docs kept in main navlinks */}
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label="Kairos on GitHub"
+              className="hidden text-foreground-secondary transition-colors hover:text-primary md:inline-flex"
+            >
+              <GithubIcon />
+            </a>
+
+            <div className="[&_button]:border-border [&_button]:bg-surface/70 [&_button]:text-foreground [&_button]:hover:bg-surface-hover">
+              <ThemeToggle />
+            </div>
+
+            <Link
+              href={ctaHref}
+              className="kairos-button kairos-button-primary px-4 py-2 text-[13px] sm:inline-flex"
+            >
+              {ctaLabel}
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            </Link>
+          </div>
         </nav>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-            aria-label="Kairos on GitHub"
-            className="hidden text-foreground-secondary transition-colors hover:text-primary md:inline-flex"
-          >
-            <GithubIcon />
-          </a>
-
-          <div className="[&_button]:border-border [&_button]:bg-surface/70 [&_button]:text-foreground [&_button]:hover:bg-surface-hover">
-            <ThemeToggle />
-          </div>
-
-          <Link
-            href={ctaHref}
-            className="kairos-button kairos-button-primary px-4 py-2 text-[13px] sm:inline-flex"
-          >
-            {ctaLabel}
-            <ArrowUpRight className="size-3.5" aria-hidden="true" />
-          </Link>
-        </div>
-      </div>
-
-      <div
-        className="lg:hidden"
-        aria-hidden={!isMenuOpen}
-        inert={!isMenuOpen}
-      >
-        <div className="kairos-nav-drawer" data-open={isMenuOpen}>
-          <div>
-            <nav
-              id="mobile-navigation"
-              className="border-t border-border bg-background/90 px-5 pb-5 pt-3 backdrop-blur-xl"
-              aria-label="Mobile navigation"
-            >
-              <div className="mx-auto flex max-w-6xl flex-col gap-0.5">
-                {NAV_LINKS.map((link) => (
+        <div
+          className="lg:hidden"
+          aria-hidden={!isMenuOpen}
+          inert={!isMenuOpen}
+        >
+          <div className="kairos-nav-drawer" data-open={isMenuOpen}>
+            <div>
+              <nav
+                id="mobile-navigation"
+                className="border-t border-border bg-background/90 px-5 pb-5 pt-3 backdrop-blur-xl"
+                aria-label="Mobile navigation"
+              >
+                <div className="mx-auto flex max-w-6xl flex-col gap-0.5">
+                  {NAV_LINKS.map((link) => (
+                    <Link
+                      key={link.label}
+                      href={link.href}
+                      onClick={closeMenu}
+                      className="rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
                   <Link
-                    key={link.label}
-                    href={link.href}
+                    href={DOCS_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
                     onClick={closeMenu}
-                    className="rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
+                    className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
                   >
-                    {link.label}
-                  </Link>
-                ))}
-                <a
-                  href={DOCS_URL}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  onClick={closeMenu}
-                  className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
-                >
-                  Docs
-                  <ArrowUpRight className="size-4" aria-hidden="true" />
-                </a>
-                <a
-                  href={GITHUB_URL}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  onClick={closeMenu}
-                  className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
-                >
-                  GitHub
-                  <ArrowUpRight className="size-4" aria-hidden="true" />
-                </a>
-
-                <div className="mt-3 flex flex-col gap-2 border-t border-border pt-4">
-                  <Link
-                    href={ctaHref}
-                    onClick={closeMenu}
-                    className="kairos-button kairos-button-primary justify-between rounded-xl px-3 py-2.5 text-sm"
-                  >
-                    {ctaLabel}
+                    Docs
                     <ArrowUpRight className="size-4" aria-hidden="true" />
                   </Link>
+                  <Link
+                    href={GITHUB_URL}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    onClick={closeMenu}
+                    className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-primary"
+                  >
+                    GitHub
+                    <ArrowUpRight className="size-4" aria-hidden="true" />
+                  </Link>
+
+                  <div className="mt-3 flex flex-col gap-2 border-t border-border pt-4">
+                    <Link
+                      href={ctaHref}
+                      onClick={closeMenu}
+                      className="kairos-button kairos-button-secondary justify-between rounded-xl px-3 py-2.5 text-sm"
+                    >
+                      {ctaLabel}
+                      <ArrowUpRight className="size-4" aria-hidden="true" />
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            </nav>
+              </nav>
+            </div>
           </div>
         </div>
       </div>

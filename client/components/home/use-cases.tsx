@@ -11,32 +11,38 @@ interface UseCase {
 const USE_CASES: UseCase[] = [
   {
     number: "01",
-    title: "Research and learning",
-    body: "Read across a paper set, keep citations beside your notes, and ask follow-ups without losing the passage behind an answer.",
+    title: "Research and Knowledge Discovery",
+    body: "Users collect reports, papers, and articles in one workspace. They can ask questions across their sources, identify connections, extract insights, and receive answers grounded in the material they've uploaded.",
     signals: ["Paper sets", "Cited notes", "Follow-up questions"],
   },
   {
     number: "02",
-    title: "Document intelligence",
-    body: "Turn PDFs, web pages and transcripts into one searchable library with source identity intact.",
-    signals: ["PDF", "Web", "Transcript"],
+    title: "Learning and Study",
+    body: "Students and learners can upload study material, lecture notes, PDFs, and reference documents. They can generate summaries, explanations, revision material, and study questions — all sourced from their own library.",
+    signals: ["Study material", "Lecture notes", "PDFs"],
   },
   {
     number: "03",
-    title: "Knowledge discovery",
-    body: "Find the connection between a claim in a document and a timestamp in a video, then open both in context.",
-    signals: ["Passage match", "Timestamp", "Open source"],
+    title: "Document Intelligence",
+    body: "Users can analyse lengthy documents, extract important information, compare sources, and find specific answers without manually searching through every page. Source identity is preserved throughout.",
+    signals: ["PDF", "Web pages", "Transcripts"],
   },
   {
     number: "04",
-    title: "Study and content creation",
-    body: "Use the same evidence to produce summaries, key takeaways, flashcards, practice quizzes, mind maps and a podcast.",
-    signals: ["Studio", "Flashcards", "Podcast"],
+    title: "Knowledge Management",
+    body: "Users can create dedicated workspaces for different projects, subjects, or research topics. Their materials remain organised and accessible within the relevant workspace, with source references intact.",
+    signals: ["Workspace organisation", "Source references", "Project separation"],
   },
   {
     number: "05",
-    title: "Source-grounded conversations",
-    body: "Ask across the library in chat, inspect the selected passages, and optionally bring cited web results into the same answer.",
+    title: "Research and Writing Support",
+    body: "Users can turn collected knowledge into structured outputs, summaries, and useful written material while retaining references to the original sources. Answers retain source citations wherever supported.",
+    signals: ["Studio", "Flashcards", "Podcast", "Summaries"],
+  },
+  {
+    number: "06",
+    title: "Interactive AI Assistance",
+    body: "Users can ask follow-up questions and explore information across their imported materials. Each answer retains source references, allowing users to verify claims against the original passages.",
     signals: ["Cited chat", "Evidence set", "Web search toggle"],
   },
 ];
@@ -45,7 +51,7 @@ export function UseCases() {
   return (
     <section
       id="use-cases"
-      className="scroll-mt-24 border-b border-border bg-surface py-24 sm:py-28"
+      className="border-b border-border bg-surface py-24 sm:py-28"
     >
       <div className="kairos-section-wrap">
         <ScrollReveal>
@@ -65,34 +71,24 @@ export function UseCases() {
 
         <ScrollReveal delay={100}>
           <div className="mt-12 border-t border-border">
-          {USE_CASES.map((useCase) => (
-            <article
-              key={useCase.number}
-              className="grid gap-4 border-b border-border py-7 last:border-0 md:grid-cols-[64px_minmax(0,0.85fr)_minmax(0,1.15fr)] md:gap-8 md:py-8"
-            >
-              <span className="font-mono text-[11px] tracking-[0.18em] text-processing-deep">
-                {useCase.number}
-              </span>
-              <div>
-                <h3 className="font-serif text-[22px] leading-snug text-foreground sm:text-[26px]">
-                  {useCase.title}
-                </h3>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {useCase.signals.map((signal) => (
-                    <span
-                      key={signal}
-                      className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground"
-                    >
-                      {signal}
-                    </span>
-                  ))}
+            {USE_CASES.map((useCase) => (
+              <article
+                key={useCase.number}
+                className="grid gap-4 border-b border-border py-7 last:border-0 md:grid-cols-[64px_minmax(0,0.85fr)_minmax(0,1.15fr)] md:gap-8 md:py-8"
+              >
+                <span className="font-mono text-[11px] tracking-[0.18em] text-processing-deep">
+                  {useCase.number}
+                </span>
+                <div>
+                  <h3 className="font-serif text-[22px] leading-snug text-foreground sm:text-[26px]">
+                    {useCase.title}
+                  </h3>
+                  <div className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                    {useCase.body}
+                  </div>
                 </div>
-              </div>
-              <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-                {useCase.body}
-              </p>
-            </article>
-          ))}
+              </article>
+            ))}
           </div>
         </ScrollReveal>
       </div>

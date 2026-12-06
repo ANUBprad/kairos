@@ -28,16 +28,17 @@ import {
 } from "../lib/source-selection";
 import { Layers, MessageSquare, Sparkles } from "lucide-react";
 import { ThemeLoader } from "@/components/ui/theme-loader";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface WorkspaceLayoutProps {
   workspaceId: string;
 }
 
-type MobileTab = "sources" | "chat" | "studio";
+type MobileTab = "overview" | "sources" | "chat" | "artifacts";
 
 export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
-  const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
+  const [mobileTab, setMobileTab] = useState<MobileTab>("overview");
   const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
   const selectionWorkspaceRef = useRef<string | null>(null);
 
@@ -361,6 +362,26 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
       <div className="flex md:hidden flex-1 flex-col min-h-0 overflow-hidden">
         <div className="min-h-0 flex-1 overflow-hidden p-2 pb-1 sm:p-3 sm:pb-2">
           <div className="h-full overflow-hidden rounded-xl border border-border bg-panel">
+            {mobileTab === "overview" && (
+              <div className="p-4">
+                <h2 className="kairos-editorial-title text-xl font-semibold text-foreground mb-4">
+                  Overview
+                </h2>
+                <p className="text-muted-foreground text-lg leading-relaxed">
+                  {workspace?.description || "Start by uploading documents or importing sources to bring your knowledge into Kairos."}
+                </p>
+                {sources.length === 0 ? (
+                  <p className="text-sm text-muted-foreground/60 mt-4">
+                    No sources yet. Upload your first document to get started.
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground/60 mt-4">
+                    {sources.length} source{sources.length !== 1 ? "s" : ""} imported
+                  </p>
+                )}
+              </div>
+            )}
+
             {mobileTab === "sources" && (
               <SourcesPanel
                 workspaceId={workspaceId}
@@ -407,23 +428,44 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
               />
             )}
 
-            {mobileTab === "studio" && (
-              <StudioPanel
-                artifacts={artifacts}
-                legacyArtifacts={legacyArtifacts}
-                recoverySources={recoverySources}
-                activeSourceId={scopedActiveSourceId}
-                activeSourceTitle={activeSource?.title ?? null}
-                onCreateArtifact={(type) => createArtifact({ type })}
-                onDeleteArtifact={deleteArtifact}
-                onRetryArtifact={retryArtifact}
-                onRecoverArtifact={recoverArtifactIntoSource}
-                isCreating={isArtifactCreating}
-                isRetrying={isArtifactRetrying}
-                isRecovering={isArtifactRecovering}
-                retryingArtifactId={retryingArtifactId}
-                recoveringArtifactId={recoveringArtifactId}
-              />
+            {mobileTab === "artifacts" && (
+              <div className="p-4">
+                <h2 className="kairos-editorial-title text-xl font-semibold text-foreground mb-4">
+                  Generated Artifacts
+                </h2>
+                <p className="text-muted-foreground text-sm">
+                  AI-generated summaries, flashcards, mind maps and other artifacts.
+                </p>
+                {artifacts.length === 0 ? (
+                  <p className="text-sm text-muted-foreground/60">
+                    No artifacts yet. Generate your first artifact by asking a question.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {artifacts.map((artifact) => (
+                      <div
+                        key={artifact.id}
+                        className="flex items-center justify-between py-2 border-b border-border last:border-0"
+                      >
+                        <span className="font-medium text-foreground">
+                          {artifact.type}
+                        </span>
+                        <span className="text-xs text-muted-foreground/60">
+                          {artifact.status && artifact.status.includes("ready") ? "Ready" : "Generating"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full mt-3 px-4 py-2 text-sm font-medium text-foreground hover:bg-brand-soft hover:text-brand"
+                >
+                  <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+                  Create Artifact
+                </Button>
+              </div>
             )}
           </div>
         </div>
@@ -432,6 +474,16 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
           aria-label="Workspace panels"
           className="z-20 flex h-12 shrink-0 items-stretch gap-1 border-t border-border bg-panel px-2 py-1"
         >
+          <button
+            type="button"
+            onClick={() => setMobileTab("overview")}
+            aria-pressed={mobileTab === "overview"}
+            className={mobileTabClass("overview")}
+          >
+            <Layers className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">Overview</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setMobileTab("sources")}
@@ -454,12 +506,12 @@ export function WorkspaceLayout({ workspaceId }: WorkspaceLayoutProps) {
 
           <button
             type="button"
-            onClick={() => setMobileTab("studio")}
-            aria-pressed={mobileTab === "studio"}
-            className={mobileTabClass("studio")}
+            onClick={() => setMobileTab("artifacts")}
+            aria-pressed={mobileTab === "artifacts"}
+            className={mobileTabClass("artifacts")}
           >
             <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">Studio ({artifacts.length})</span>
+            <span className="truncate">Artifacts ({artifacts.length})</span>
           </button>
         </nav>
       </div>

@@ -24,12 +24,15 @@ export function SimpleInfoPage({ eyebrow, title, children }: SimpleInfoPageProps
         <div className="mt-6 space-y-4 text-sm leading-relaxed text-foreground-secondary">
           {children}
         </div>
-        <Link
-          href="/login"
-          className="mt-10 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
-        >
-          Back to sign in
-        </Link>
+        <div className="mt-10 space-y-2 text-sm">
+          <Link
+            href="/"
+            className="inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+            aria-label="Back to home"
+          >
+            Back to Home
+          </Link>
+        </div>
       </div>
     </main>
   );

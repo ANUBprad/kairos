@@ -2,7 +2,6 @@
 
 import React from "react";
 import Link from "next/link";
-import { LogOut } from "lucide-react";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import { ThemeToggle } from "@/components/motion/theme-toggle";
 import { PremiumAvatar, ProBadge, useUsage } from "@/features/billing";
@@ -49,14 +48,6 @@ export function DashboardHeader({ user, onLogout }: DashboardHeaderProps) {
           <span className="hidden max-w-30 truncate text-xs text-muted-foreground sm:inline">
             {user.name || user.email}
           </span>
-          <button
-            onClick={onLogout}
-            title="Sign out"
-            aria-label="Sign out"
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-brand-soft hover:text-brand"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
         </div>
       </div>
     </header>

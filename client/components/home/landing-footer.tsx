@@ -30,9 +30,6 @@ export function LandingFooter() {
           <a href="#memory" className="hover:text-foreground transition-colors">
             Memory
           </a>
-          <Link href="/login" className="hover:text-foreground transition-colors">
-            Sign In
-          </Link>
           <span className="text-zinc-600 dark:text-zinc-400">
             &copy; {new Date().getFullYear()} Kairos. All rights reserved.
           </span>
