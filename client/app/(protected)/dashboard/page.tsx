@@ -1,13 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspaces, Workspace } from "@/hooks/use-workspaces";
-import { ThemeLoader } from "@/components/ui/theme-loader";
 import { CreateWorkspaceModal } from "@/features/dashboard";
 import { EditWorkspaceModal } from "@/features/dashboard";
-import { apiFetch } from "@/shared/lib/api";
-import { useQueryClient } from "@tanstack/react-query";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -28,8 +25,6 @@ export default function DashboardPage() {
   });
 
   const [searchQuery, setSearchQuery] = useState("");
-
-  const queryClient = useQueryClient();
 
   const togglePin = (workspaceId: string, e?: React.MouseEvent) => {
     if (e) {
@@ -52,13 +47,24 @@ export default function DashboardPage() {
     setIsCreateOpen(true);
   };
 
-  const handleCreateWorkspace = async (title: string, description: string, icon: string) => {
-    await apiFetch<Workspace>("/api/workspaces", {
-      method: "POST",
-      body: JSON.stringify({ title, description, icon }),
+  const {
+    workspaces,
+    isLoading: isWorkspacesLoading,
+    createWorkspace,
+    isCreating,
+    refetch,
+  } = useWorkspaces();
+
+  const handleCreateWorkspace = async (
+    title: string,
+    description: string,
+    icon: string,
+  ) => {
+    await createWorkspace({
+      title,
+      description,
+      icon,
     });
-    // Invalidate the workspaces query so the dashboard refetches
-    queryClient.invalidateQueries({ queryKey: ["workspaces"] });
   };
 
   const handleEditWorkspace = async (id: string, title: string, description: string, icon: string) => {
@@ -80,12 +86,6 @@ export default function DashboardPage() {
     setEditingWorkspace(ws);
     setMenuOpenId(null);
   };
-
-  const {
-    workspaces,
-    isLoading: isWorkspacesLoading,
-    refetch,
-  } = useWorkspaces();
 
   const showWelcome = workspaces.length === 0;
 
@@ -152,7 +152,7 @@ export default function DashboardPage() {
           {/* 3. Primary Action - Always Visible */}
           <div className="mb-6">
             <button
-              onClick={() => handleOpenCreateModal()}
+              onClick={handleOpenCreateModal}
               className="kairos-button kairos-button-primary w-full sm:w-max rounded-2xl px-6 py-3 text-lg font-medium text-background hover:bg-primary/50 focus-visible:outline focus-visible:outline-2 focus-visible:offset-2 focus-visible:offset-primary/5 transition-colors"
               aria-label="Create new workspace"
             >
@@ -191,7 +191,7 @@ export default function DashboardPage() {
           </p>
         ) : workspaces.length > 0 ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {workspaces.map((ws) => {
+            {filteredWorkspaces.map((ws) => {
               const isCurrent = pinnedIds.includes(ws.id);
               return (
                 <div
@@ -214,6 +214,13 @@ export default function DashboardPage() {
           </div>
         ) : null}
       </div>
+
+      <CreateWorkspaceModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onSubmit={handleCreateWorkspace}
+        isCreating={isCreating}
+      />
     </div>
   );
 }
