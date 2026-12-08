@@ -1,14 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useWorkspaces, Workspace } from "@/hooks/use-workspaces";
 import { CreateWorkspaceModal } from "@/features/dashboard";
-import { EditWorkspaceModal } from "@/features/dashboard";
 
 export default function DashboardPage() {
-  const router = useRouter();
-
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingWorkspace, setEditingWorkspace] = useState<Workspace | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -49,10 +45,8 @@ export default function DashboardPage() {
 
   const {
     workspaces,
-    isLoading: isWorkspacesLoading,
     createWorkspace,
     isCreating,
-    refetch,
   } = useWorkspaces();
 
   const handleCreateWorkspace = async (
