@@ -2,7 +2,6 @@ import {
     countUserMessages,
     countUserSources,
     countUserWorkspaces,
-    findUserPlanDetails,
     findUserTotalArtifacts,
     incrementUserArtifactCount as incrementUserArtifactCountRepo,
 } from "../repository/user.repository.js";
@@ -59,7 +58,7 @@ export interface DeveloperEntitlement {
     bypassFreeQuotas: boolean;
 }
 
-type PlanDetails = NonNullable<Awaited<ReturnType<typeof findUserPlanDetails>>>;
+type PlanDetails = { plan: PlanType; planExpiresAt: Date | null };
 
 type UsageLimits = {
     WORKSPACES: number | null;
@@ -284,10 +283,10 @@ export async function getUserPlan(
     userId: string,
     options: Pick<UsageInjection, "isDeveloper" | "planDetails"> = {},
 ) {
-    const user =
-        options.planDetails !== undefined
-            ? options.planDetails
-            : await findUserPlanDetails(userId);
+    // Account subscriptions and paid plans were removed. Keep the usage
+    // contract stable while assigning the free tier to every non-developer.
+    // planDetails remains injectable for deterministic tests.
+    const user = options.planDetails;
     const isDeveloper = options.isDeveloper ?? (await isDeveloperUser(userId));
 
     const subscriptionPlan: PlanType = user?.plan ?? "FREE";
