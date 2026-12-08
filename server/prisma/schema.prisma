@@ -7,27 +7,10 @@ datasource db {
   provider = "postgresql"
 }
 
-enum PlanType {
-  FREE
-  PRO
-  PRO_PLUS
-}
-
-enum PaymentStatus {
-  PENDING
-  SUCCESS
-  FAILED
-}
-
 enum CreditTransactionType {
-  SIGNUP_BONUS
-  PURCHASE
-  SOURCE_UPLOAD
+  DAILY_ALLOWANCE
   CHAT_MESSAGE
   ARTIFACT_GENERATE
-  AUDIO_DEBATE
-  REFUND
-  DAILY_ALLOWANCE
 }
 
 model User {
@@ -36,25 +19,16 @@ model User {
   email                 String
   emailVerified         Boolean             @default(false)
   image                 String?
-  /// Purchased/promotional credits. These never expire and are never reset
-  /// by the daily free allowance.
-  credits               Int                 @default(0)
-  /// ISO-8601 UTC start of the current six-hour free credit window
-  /// (e.g. 2026-11-28T18:00:00.000Z). Legacy YYYY-MM-DD values remain
-  /// readable as midnight UTC and roll forward on the next server check.
-  dailyCreditDay        String              @default("1970-01-01")
+
   /// Remaining credits in the current UTC daily free allowance.
   dailyCredits          Int                 @default(100)
-  plan                  PlanType            @default(FREE)
-  planExpiresAt         DateTime?
-  totalArtifactsCreated Int                 @default(0)
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
+
+  createdAt             DateTime
+  updatedAt             DateTime @updatedAt
+
+  workspaces            Workspace[]
   sessions              Session[]
   accounts              Account[]
-  workspaces            Workspace[]
-  payments              PaymentRecord[]
-  creditTransactions    CreditTransaction[]
   connectedAccounts     ConnectedAccount[]
   oauthStateNonces      OAuthStateNonce[]
 
@@ -62,54 +36,11 @@ model User {
   @@map("user")
 }
 
-model CreditTransaction {
-  id                String                @id @default(cuid())
-  userId            String
-  user              User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  amount            Int // positive for purchases/refunds, negative for deductions
-  balanceAfter      Int
-  type              CreditTransactionType
-  description       String
-  /// Which bucket(s) this entry changed: DAILY, PAID or MIXED. Historical rows
-  /// have NULL and are treated as PAID.
-  bucket            String?
-  dailyAmount       Int                   @default(0)
-  paidAmount        Int                   @default(0)
-  balanceAfterDaily Int?
-  balanceAfterPaid  Int?
-  metadata          Json?
-  idempotencyKey    String?               @unique
-  createdAt         DateTime              @default(now())
-
-  @@index([userId, createdAt])
-  @@index([userId, bucket, createdAt])
-  @@map("credit_transaction")
-}
-
-model PaymentRecord {
-  id                String        @id @default(cuid())
-  userId            String
-  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan              PlanType?
-  creditsPurchased  Int           @default(0)
-  razorpayOrderId   String        @unique
-  razorpayPaymentId String?       @unique
-  razorpaySignature String?
-  amount            Int // in paise
-  currency          String        @default("INR")
-  status            PaymentStatus @default(PENDING)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-
-  @@index([userId])
-  @@map("payment_record")
-}
-
 model Session {
   id        String   @id
   expiresAt DateTime
   token     String
-  createdAt DateTime @default(now())
+  createdAt DateTime
   updatedAt DateTime @updatedAt
   ipAddress String?
   userAgent String?
@@ -133,9 +64,8 @@ model Account {
   accessTokenExpiresAt  DateTime?
   refreshTokenExpiresAt DateTime?
   scope                 String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  createdAt             DateTime
+  updatedAt             DateTime @updatedAt
 
   @@index([userId])
   @@map("account")
@@ -146,7 +76,7 @@ model Verification {
   identifier String
   value      String
   expiresAt  DateTime
-  createdAt  DateTime @default(now())
+  createdAt  DateTime
   updatedAt  DateTime @updatedAt
 
   @@index([identifier])
@@ -160,8 +90,8 @@ model Workspace {
   description  String?
   icon         String?
   defaultModel String             @default("gpt-4o-mini")
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  createdAt    DateTime
+  updatedAt    DateTime @updatedAt
   user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   sources      Source[]
   conversation Conversation[]
@@ -199,7 +129,7 @@ model OAuthStateNonce {
   returnTo   String?
   expiresAt  DateTime
   consumedAt DateTime?
-  createdAt  DateTime            @default(now())
+  createdAt  DateTime
 
   @@index([userId, provider])
   @@index([expiresAt])
@@ -215,8 +145,8 @@ model ConnectedAccount {
   refreshToken String?             @db.Text
   expiresAt    DateTime?
   metadata     Json?
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
+  createdAt    DateTime
+  updatedAt    DateTime @updatedAt
 
   @@unique([userId, provider])
   @@index([userId])
@@ -239,8 +169,8 @@ model Source {
   url           String?
   status        SourceStatus   @default(PENDING)
   metadata      Json?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  createdAt     DateTime
+  updatedAt     DateTime @updatedAt
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   chunks        SourceChunk[]
   conversations Conversation[]
@@ -258,7 +188,7 @@ model SourceChunk {
   content    String
   tokenCount Int?
   metadata   Json?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime
   source     Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@unique([sourceId, index])
@@ -274,19 +204,13 @@ enum MessageRole {
 model Conversation {
   id                          String    @id @default(cuid())
   workspaceId                 String
-  /// The single document this conversation is grounded in. Null is legacy and
-  /// cannot be reused for a new source-scoped request.
   sourceId                    String?
-  /// Set on a NEW conversation created by the explicit legacy recovery flow.
-  /// The old conversation is never mutated. The unique index makes recovery
-  /// idempotent under concurrent requests.
-  recoveredFromConversationId String?   @unique
   title                       String?
-  summary                     String?
-  summaryMessageCount         Int       @default(0)
-  summarizedAt                DateTime?
-  createdAt                   DateTime  @default(now())
-  updatedAt                   DateTime  @updatedAt
+  summary                     String? @default("")
+  summaryMessageCount         Int     @default(0)
+  summarizedAt                DateTime
+  createdAt                   DateTime
+  updatedAt                   DateTime @updatedAt
   workspace                   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   source                      Source?   @relation(fields: [sourceId], references: [id], onDelete: SetNull)
   messages                    Message[]
@@ -303,43 +227,11 @@ model Message {
   role           MessageRole
   content        String
   citations      Json?
-  /// Stable client request key: makes chat retries idempotent without
-  /// consuming quota or credits twice.
   requestKey     String?         @unique
-  createdAt      DateTime        @default(now())
+  createdAt      DateTime
   conversation   Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  metrics        MessageMetrics?
 
-  @@index([conversationId])
-  @@index([conversationId, createdAt])
   @@map("message")
-}
-
-model MessageMetrics {
-  id                  String   @id @default(cuid())
-  messageId           String   @unique
-  embedTokens         Int?
-  llmPromptTokens     Int?
-  llmCompletionTokens Int?
-  rerankCalls         Int?     @default(0)
-  embedCacheHit       Boolean?
-  stagesMs            Json?
-  estimatedCostUsd    Decimal? @db.Decimal(10, 6)
-  createdAt           DateTime @default(now())
-  message             Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
-
-  @@map("message_metrics")
-}
-
-model QueryEmbeddingCache {
-  id        String   @id @default(cuid())
-  cacheKey  String   @unique
-  embedding Json
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-
-  @@index([expiresAt])
-  @@map("query_embedding_cache")
 }
 
 enum ArtifactType {
@@ -367,30 +259,19 @@ model LearningArtifact {
   title                   String
   content                 Json?
   sourceIds               String[]
-  /// Set on a NEW artifact created by the explicit legacy recovery flow. The
-  /// old artifact is preserved. The unique index makes recovery idempotent.
   recoveredFromArtifactId String?        @unique
   status                  ArtifactStatus @default(PENDING)
   metadata                Json?
-  refundedAt              DateTime?
   leaseToken              String?
-  leaseExpiresAt          DateTime?
-  createdAt               DateTime       @default(now())
-  updatedAt               DateTime       @updatedAt
+  leaseExpiresAt          DateTime
+  createdAt               DateTime
+  updatedAt               DateTime @updatedAt
   workspace               Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([workspaceId, type])
-  @@index([workspaceId, status])
   @@index([status, leaseExpiresAt])
   @@map("learning_artifact")
-}
-
-enum DurableJobStatus {
-  PENDING
-  PROCESSING
-  DELIVERED
-  DEAD
 }
 
 /// Transactional outbox row for jobs that must survive process crashes.
@@ -399,21 +280,18 @@ model DurableJob {
   key         String           @unique
   type        String
   payload     Json
-  status      DurableJobStatus @default(PENDING)
+  status      String           @default("PENDING")
   attempts    Int              @default(0)
   maxAttempts Int              @default(5)
-  availableAt DateTime         @default(now())
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  availableAt DateTime
+  createdAt   DateTime
+  updatedAt   DateTime @updatedAt
   deliveredAt DateTime?
-  lastError   String?
 
-  /// Attempt-scoped lease token. Only the holder may complete/release the job.
   leaseToken     String?
   leaseExpiresAt DateTime?
-  heartbeatAt    DateTime?
 
-  @@index([status, availableAt])
-  @@index([status, leaseExpiresAt])
+  @@index([availableAt])
+  @@index([leaseExpiresAt])
   @@map("durable_job")
 }

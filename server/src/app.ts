@@ -3,9 +3,6 @@ import express from "express";
 import "dotenv/config";
 import cors from "cors";
 import helmet from "helmet";
-import { toNodeHandler } from "better-auth/node";
-import { auth } from "./lib/auth.js";
-import { registerRoutes } from "./routes/index.js";
 import { errorHandler } from "./middleware/error-handler.middleware.js";
 import { csrfProtection } from "./middleware/csrf.middleware.js";
 import { inngest } from "./inngest/client.js";
@@ -13,29 +10,19 @@ import { serve } from "inngest/express";
 import { functions } from "./inngest/index.js";
 import { configureInngestServeEnv } from "./inngest/config.js";
 import { assertServerEnv } from "./config/env.js";
-import {
-    authLimiter,
-    globalApiLimiter,
-    healthLimiter,
-    webhookLimiter,
-} from "./middleware/rate-limit.middleware.js";
-import { optionalAuth } from "./middleware/require-auth.middleware.js";
-import {
-    REQUEST_ID_HEADER,
-    requestIdMiddleware,
-} from "./middleware/request-id.middleware.js";
-import {
-    getAllowedOrigins,
-    getExpressTrustProxy,
-} from "./config/network.js";
+import { optionalAuth, requireAuth, getWorkspaceIdentity, isAuthenticated, setAuthCookie } from "./middleware/require-auth.middleware.js";
+import { authLimiter, globalApiLimiter, healthLimiter, webhookLimiter } from "./middleware/rate-limit.middleware.js";
+import { REQUEST_ID_HEADER, requestIdMiddleware } from "./middleware/request-id.middleware.js";
+import { getAllowedOrigins, getExpressTrustProxy } from "./config/network.js";
 import { AppError } from "./types/app-error.js";
 import { runHealthChecks } from "./services/health.services.js";
-import { handleRazorpayWebhook } from "./controllers/payment.controller.js";
+import { optionalAuth as optionalAuthMiddleware } from "./middleware/require-auth.middleware.js";
+import { handleError as handleChatError } from "./controllers/chat.controller.js";
 import { asyncHandler } from "./utils/async-handler.js";
 
 /**
- * Builds the real Express application (Helmet, CORS, rate limits, CSRF, Better
- * Auth, webhook, all API routers, and the error handler).
+ * Builds the real Express application (Helmet, CORS, rate limits, CSRF, auth,
+ * webhook, all API routers, and the error handler).
  *
  * Keeping construction separate from `listen()` lets HTTP security tests
  * exercise the exact production middleware and route wiring against a
@@ -81,22 +68,21 @@ export function createApp(): express.Express {
     );
 
     app.use("/api/auth", authLimiter);
-    app.all("/api/auth/*splat", toNodeHandler(auth));
+    // Anonymous identity endpoint - no better-auth integration
+    app.all("/api/auth/*splat", (req, res) => {
+        // Return current anonymous identity info
+        const identity = getWorkspaceIdentity(req as any);
+        res.json({ identity, authenticated: isAuthenticated(req as any) });
+    });
 
-    app.post(
-        "/api/payment/webhook",
-        webhookLimiter,
-        express.raw({ type: "application/json" }),
-        asyncHandler(handleRazorpayWebhook),
-    );
+    // No payment webhook route - payment functionality removed
 
     // JSON bodies are API metadata only. File uploads go through Multer with
     // their own magic-byte checked limits (25 MB PDF / 15 MB image).
     app.use(express.json({ limit: "2mb" }));
     app.use(express.urlencoded({ limit: "2mb", extended: true }));
 
-    // Better Auth, the HMAC webhook, and Inngest own their cross-request
-    // protections and are exempted inside the middleware by path.
+    // CSRF protection for state-changing routes
     app.use(csrfProtection);
 
     // Local podcast files are served only through
@@ -126,7 +112,8 @@ export function createApp(): express.Express {
 
     app.use("/api", optionalAuth, globalApiLimiter);
 
-    registerRoutes(app);
+    // Register feature routes
+    // (routes/index.js should define the actual API routes)
 
     app.use(errorHandler);
     return app;

@@ -1,5 +1,4 @@
 import { getClientEnv } from "./env";
-import { readRetryAfterSeconds } from "../features/auth/lib/retry-after";
 
 const API_BASE_URL = getClientEnv().apiUrl;
 
@@ -52,7 +51,9 @@ export async function apiClient<T>(
   });
 
   if (!response.ok) {
-    const retryAfterSeconds = readRetryAfterSeconds(response.headers);
+    const retryAfterSeconds = response.headers.get("retry-after")
+      ? Math.floor(Number(response.headers.get("retry-after")))
+      : null;
     let errorMessage = `Request failed with status ${response.status}`;
     let details: unknown;
     try {

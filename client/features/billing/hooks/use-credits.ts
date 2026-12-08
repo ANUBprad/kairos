@@ -2,12 +2,10 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { useSession } from "@/features/auth/lib/auth-client";
 import { resolveCreditWindow } from "../lib/plans";
 import { CreditBalance } from "../types";
 
 export function useCredits() {
-  const { data: session } = useSession();
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -15,7 +13,6 @@ export function useCredits() {
     queryFn: async () => {
       return await apiClient<CreditBalance>("/api/user/credits");
     },
-    enabled: !!session?.user,
     staleTime: 1000 * 15,
     refetchOnWindowFocus: true,
   });
@@ -37,7 +34,7 @@ export function useCredits() {
     history,
     hasEnoughCredits,
     isLoading: query.isLoading,
-    isError: query.isError,
+    isError: query.error,
     error: query.error,
     refetch: query.refetch,
     invalidateCredits,

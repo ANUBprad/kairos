@@ -103,11 +103,7 @@ const baseSchema = z.object({
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
     CLIENT_URL: z.string().min(1, "CLIENT_URL is required"),
     SERVER_URL: z.string().url().optional(),
-    BETTER_AUTH_SECRET: z
-        .string()
-        .min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
-    BETTER_AUTH_URL: z.string().url().optional(),
-    /** Better Auth social sign-in. Separate from source-integration OAuth apps. */
+    /** Workspace source integrations (never reuse the sign-in credentials). */
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     GITHUB_CLIENT_ID: z.string().optional(),
@@ -131,7 +127,6 @@ const baseSchema = z.object({
     GEMINI_CHAT_MODEL: z.string().min(1).optional(),
     GEMINI_SECONDARY_CHAT_MODEL: z.string().min(1).optional(),
     GEMINI_OCR_MODEL: z.string().min(1).optional(),
-    GEMINI_EMBEDDING_MODEL: z.string().min(1).optional(),
     OPENAI_CHAT_MODEL: z.string().min(1).optional(),
     OPENAI_PRO_CHAT_MODEL: z.string().min(1).optional(),
     OPENAI_OCR_MODEL: z.string().min(1).optional(),
@@ -145,15 +140,6 @@ const baseSchema = z.object({
     CLOUDINARY_API_SECRET: z.string().optional(),
     CLOUDINARY_UPLOAD_PRESET: z.string().optional(),
     FIRECRAWL_API_KEY: z.string().optional(),
-    /**
-     * Razorpay credentials are optional at startup but all three are required
-     * at payment-operation time. Use test-mode keys outside production. Only
-     * KEY_ID is public; the secret and webhook secret stay server-side. The
-     * signed webhook target is POST /api/payment/webhook.
-     */
-    RAZORPAY_KEY_ID: z.string().optional(),
-    RAZORPAY_KEY_SECRET: z.string().optional(),
-    RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
     /** Explicit deployment identity; never inferred from credentials. */
     DEPLOYMENT_ENV: z.enum(["local", "staging", "production"]).optional(),
     OAUTH_STATE_SECRET: z
@@ -281,14 +267,7 @@ function assertStagingIsolation(env: ServerEnv): void {
         );
     }
 
-    // Never allow live payment credentials outside an explicitly production
-    // deployment. A staging service must fail closed if a live key is copied.
-    if (/^rzp_live_/i.test(env.RAZORPAY_KEY_ID?.trim() ?? "")) {
-        throw new Error(
-            "Live Razorpay credentials are not allowed in local or staging deployments.",
-        );
-    }
-
+    // Only AI provider credentials are required for staging when Razorpay is not enabled.
     const required: (keyof ServerEnv)[] = [
         "SERVER_URL",
         "OAUTH_STATE_SECRET",
@@ -457,7 +436,6 @@ export function getServerEnv(): ServerEnv {
             "CLOUDINARY_CLOUD_NAME",
             "CLOUDINARY_API_KEY",
             "CLOUDINARY_API_SECRET",
-            "BETTER_AUTH_URL",
             "SERVER_URL",
             "GOOGLE_CLIENT_ID",
             "GOOGLE_CLIENT_SECRET",
@@ -483,10 +461,10 @@ export function getServerEnv(): ServerEnv {
         }
         if (missing.length > 0) {
             throw new Error(
-                `Missing or placeholder production env: ${missing.join(", ")}`,
+                `Missing or production env: ${missing.join(", ")}`,
             );
         }
-        for (const key of ["BETTER_AUTH_URL", "SERVER_URL"] as const) {
+        for (const key of ["SERVER_URL"] as const) {
             let parsedUrl: URL;
             try {
                 parsedUrl = new URL(env[key] as string);

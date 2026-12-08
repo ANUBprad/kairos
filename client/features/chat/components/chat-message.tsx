@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { ChatMessage as ChatMessageType } from "../types";
 import { Copy, Check } from "lucide-react";
-import { useSession } from "@/lib/auth-client";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import { StreamingResponse } from "@/components/agents/streaming-response";
 import { ReasoningText } from "@/components/agents/loading-states/reasoning-text";
@@ -25,7 +24,7 @@ export function ChatMessage({
   isLast,
   isStreaming,
 }: ChatMessageProps) {
-  const { data: session } = useSession();
+  
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [highlightedSourceId, setHighlightedSourceId] = useState<string | null>(
@@ -128,8 +127,8 @@ export function ChatMessage({
       >
         {isUser ? (
           <UserAvatar
-            src={session?.user?.image}
-            name={session?.user?.name}
+            src="/logo.svg"
+            name="Anonymous"
             className="rounded-lg"
             fallbackClassName="rounded-lg"
           />

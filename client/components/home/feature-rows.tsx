@@ -110,23 +110,6 @@ export function FeatureRows() {
       className="relative scroll-mt-24 overflow-hidden border-t border-border bg-background py-24 sm:py-28"
     >
       <div className="kairos-section-wrap relative">
-        <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-end lg:gap-16">
-          <ScrollReveal>
-            <div>
-              <h2 className="kairos-editorial-title mt-4 text-[34px] sm:text-[46px]">
-                Built for the moment research turns into understanding.
-              </h2>
-            </div>
-          </ScrollReveal>
-          <ScrollReveal delay={80}>
-            <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-              The same grounded library powers the chat, source workspace,
-              podcast and study artifacts. Nothing is generated in isolation
-              from your evidence.
-            </p>
-          </ScrollReveal>
-        </div>
-
         <div className="mt-16 flex flex-col gap-16 sm:gap-20 lg:gap-24">
           {FEATURES.map((feature, index) => {
             const flip = index % 2 === 1;
@@ -142,8 +125,7 @@ export function FeatureRows() {
                   className={cn(
                     "kairos-warm-orb opacity-50",
                     flip ? "-left-24 top-8" : "-right-24 top-8",
-                  )}
-                />
+                  )} />
 
                 <div className={cn("relative order-1", flip && "lg:order-2")}>
                   <div className="flex items-center gap-3">

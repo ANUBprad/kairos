@@ -8,8 +8,6 @@ const ENV_KEYS = [
     "DATABASE_URL",
     "CLIENT_URL",
     "SERVER_URL",
-    "BETTER_AUTH_URL",
-    "BETTER_AUTH_SECRET",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
     "GITHUB_CLIENT_ID",
@@ -45,9 +43,6 @@ const ENV_KEYS = [
     "CLOUDINARY_API_KEY",
     "CLOUDINARY_API_SECRET",
     "CLOUDINARY_UPLOAD_PRESET",
-    "RAZORPAY_KEY_ID",
-    "RAZORPAY_KEY_SECRET",
-    "RAZORPAY_WEBHOOK_SECRET",
     "DEVELOPER_EMAILS",
     "STAGING_DATABASE_ID",
     "STAGING_RESOURCE_PREFIX",
@@ -73,8 +68,6 @@ function validLocalEnv(): Record<string, string> {
         NODE_ENV: "development",
         KAIROS_SKIP_DB_RECONCILE: "1",
         DATABASE_URL: "postgresql://localhost:5432/kairos",
-        BETTER_AUTH_SECRET: "x".repeat(32),
-        CLIENT_URL: "http://localhost:3000",
     };
 }
 
@@ -86,8 +79,6 @@ function validStagingEnv(): Record<string, string> {
         DATABASE_URL: "postgresql://user:pw@staging-db.internal:5432/kairos_staging_06",
         CLIENT_URL: "https://staging.example.test",
         SERVER_URL: "https://api-staging.example.test",
-        BETTER_AUTH_URL: "https://api-staging.example.test",
-        BETTER_AUTH_SECRET: "staging-auth-secret-32-chars-minimum",
         GOOGLE_CLIENT_ID: "staging-google-client-id",
         GOOGLE_CLIENT_SECRET: "staging-google-client-secret",
         GITHUB_CLIENT_ID: "staging-github-signin-id",
@@ -137,13 +128,9 @@ describe("getServerEnv", () => {
             const { getServerEnv } = await envModule();
             assert.throws(() => getServerEnv(), /requires NODE_ENV=production/);
 
-            setEnv({ ...productionBase, BETTER_AUTH_URL: undefined });
-            const { getServerEnv: getEnv2 } = await envModule();
-            assert.throws(() => getEnv2(), /BETTER_AUTH_URL/);
-
             setEnv({ ...productionBase, SERVER_URL: "http://api.example.net" });
-            const { getServerEnv: getEnv3 } = await envModule();
-            assert.throws(() => getEnv3(), /SERVER_URL must be an https URL/);
+            const { getServerEnv: getEnv2 } = await envModule();
+            assert.throws(() => getEnv2(), /SERVER_URL must be an https URL/);
 
             setEnv(productionBase);
             const { getServerEnv: getEnv4 } = await envModule();
@@ -158,29 +145,6 @@ describe("getServerEnv", () => {
             setEnv(validLocalEnv());
             const { getServerEnv } = await envModule();
             assert.equal(getServerEnv().PORT, 8081);
-        } finally {
-            restoreEnv();
-        }
-    });
-
-    it("rejects live Razorpay keys in a staging deployment", async () => {
-        try {
-            setEnv({
-                ...validStagingEnv(),
-                RAZORPAY_KEY_ID: "rzp_live_shouldneverappear",
-            });
-            const { getServerEnv } = await envModule();
-            assert.throws(() => getServerEnv(), /Live Razorpay credentials/);
-        } finally {
-            restoreEnv();
-        }
-    });
-
-    it("rejects non-test Razorpay keys in staging even without a live prefix", async () => {
-        try {
-            setEnv({ ...validStagingEnv(), RAZORPAY_KEY_ID: "rzp_other_key" });
-            const { getServerEnv } = await envModule();
-            assert.throws(() => getServerEnv(), /test-mode keys/);
         } finally {
             restoreEnv();
         }

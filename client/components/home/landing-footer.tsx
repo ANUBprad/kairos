@@ -6,7 +6,7 @@ import { KairosLogo } from "@/components/brand/kairos-logo";
 
 export function LandingFooter() {
   return (
-    <footer className="border-t border-border bg-card/60 text-muted-foreground select-none">
+    <footer className="border-t border-border bg-card/60 bg-no-repeat bg-center bg-[url('/landing/golden-valley-sunset.png')] text-muted-foreground select-none">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col sm:flex-row items-center justify-between gap-6">
         {/* Brand & Tagline */}
         <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
@@ -15,7 +15,7 @@ export function LandingFooter() {
           </Link>
           <span className="hidden sm:inline text-border">|</span>
           <p className="text-xs text-muted-foreground">
-            Next-Gen Grounded Intelligence &amp; Research Workspace.
+            Kairos turns documents, pages and transcripts into cited answers, study material and a podcast you can interrupt.
           </p>
         </div>
 

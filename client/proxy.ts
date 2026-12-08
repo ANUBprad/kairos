@@ -17,7 +17,5 @@ export const config = {
     "/dashboard/:path*",
     "/workspace/:path*",
     "/settings/:path*",
-    "/login",
-    "/signup",
   ],
 };

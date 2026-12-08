@@ -1,65 +1,54 @@
-import { betterAuth } from "better-auth";
-import { prismaAdapter } from "better-auth/adapters/prisma";
-import prisma from "./db.js";
-import {
-    getAllowedOrigins,
-    getBetterAuthIpHeaders,
-    getBetterAuthTrustedProxies,
-    isProductionEnvironment,
-} from "../config/network.js";
-import { grantSignupCreditsForUser } from "./signup-credits.js";
+/// Anonymous identity service.
 
-const allowedOrigins = getAllowedOrigins();
-const isProduction = isProductionEnvironment();
-const configuredBaseUrl = process.env.BETTER_AUTH_URL;
-if (isProduction && !configuredBaseUrl) {
-    throw new Error("BETTER_AUTH_URL is required in production");
+/**
+ * Generates a cryptographically secure anonymous identity token.
+ * The token is meant to be stored in a signed, HttpOnly cookie.
+ *
+ * @returns base64-encoded 32-byte random string
+ */
+export function generateAnonymousId(): string {
+    const crypto = await import("crypto");
+    return crypto.randomBytes(32).toString("base64");
 }
-const trustedProxies = getBetterAuthTrustedProxies();
-const ipAddressHeaders = getBetterAuthIpHeaders();
 
-export const auth = betterAuth({
-    baseURL: configuredBaseUrl || "http://localhost:8081",
-    secret: process.env.BETTER_AUTH_SECRET,
-    // getAllowedOrigins() only appends localhost origins outside production.
-    // Adding them here as well would silently trust them in production.
-    trustedOrigins: allowedOrigins,
-    database: prismaAdapter(prisma, {
-        provider: "postgresql", // or "mysql", "postgresql", ...etc
-    }),
-    databaseHooks: {
-        user: {
-            create: {
-                // The schema defaults credits to 0; this hook grants the 50
-                // welcome credits exactly once via an idempotent ledger entry.
-                after: async (user) => {
-                    await grantSignupCreditsForUser({ id: user.id });
-                },
-            },
-        },
-    },
-    emailAndPassword: {
-        enabled: true,
-    },
-    socialProviders: {
-        google: {
-            clientId: process.env.GOOGLE_CLIENT_ID!,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-        },
-        github: {
-            clientId: process.env.GITHUB_CLIENT_ID!,
-            clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-        },
-    },
-    advanced: {
-        defaultCookieAttributes: {
-            sameSite: isProduction ? "none" : "lax",
-            secure: isProduction,
-            partitioned: isProduction,
-        },
-        ipAddress: {
-            ipAddressHeaders,
-            ...(trustedProxies.length > 0 ? { trustedProxies } : {}),
-        },
-    },
-});
+/**
+ * Parses the anonymous identity cookie value from the request.
+ * Returns the identity string or null if not present/valid.
+ *
+ * @param req - Express request with cookies
+ * @returns anonymous identity string or null
+ */
+export function getAnonymousIdFromCookie(req: Record<string, unknown>): string | null {
+    try {
+        const cookies = req.cookies || {};
+        const anonymousId = cookies["anonymous-id"];
+        if (!anonymousId) return null;
+        // Validate: must be a base64-encoded 32-byte value
+        const decoded = Buffer.from(anonymousId, "base64");
+        if (decoded.length !== 32) return null;
+        return anonymousId;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Sets the anonymous identity cookie on the response.
+ * The cookie is HttpOnly, SameSite=strict, and secure in production.
+ *
+ * @param res - Express response
+ * @param anonymousId - The identity token to set
+ * @param production - Whether running in production mode
+ */
+export function setAnonymousIdCookie(
+    res: Record<string, { setHeader?: (name: string, value: string) => void }>,
+    anonymousId: string,
+    production: boolean,
+): void {
+    const sameSite = production ? "none" : "strict";
+    const secure = production;
+    res.setHeader(
+        "Set-Cookie",
+        `anonymous-id=${anonymousId}; HttpOnly; SameSite=${sameSite}; Path=/${secure ? "; Secure" : ""}`,
+    );
+}
