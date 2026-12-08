@@ -59,7 +59,7 @@ export function Hero() {
               Get Started
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
-            <Link href="#product" className="kairos-hero-cta-secondary">
+            <Link href="#about" className="kairos-hero-cta-secondary">
               Explore Kairos
               <ArrowDown className="size-4" aria-hidden="true" />
             </Link>
@@ -74,7 +74,7 @@ export function Hero() {
       </div>
 
       <Link
-        href="#product"
+        href="#about"
         className="kairos-hero-scroll"
         aria-label="Scroll to the product introduction"
       >

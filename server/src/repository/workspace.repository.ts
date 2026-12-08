@@ -71,6 +71,9 @@ export function createWorkspaceRecord(
         data: {
             userId,
             ...data,
+            // The database column also defaults this, but Prisma's create input
+            // requires an explicit value because the schema has no @default.
+            createdAt: new Date(),
         },
         select: workspaceSelect,
     });

@@ -21,10 +21,7 @@ import {
     sourceScopeQuerySchema,
 } from "../validators/chat.validator.js";
 import { workspaceIdParamSchema } from "../validators/workspace.validator.js";
-import {
-    getWorkspaceIdentity,
-    isAuthenticated,
-} from "../middleware/require-auth.middleware.js";
+import { isAuthenticated } from "../middleware/require-auth.middleware.js";
 import { NotFoundError } from "../types/app-error.js";
 
 const crypto = require("crypto");
@@ -33,15 +30,12 @@ const crypto = require("crypto");
  * Gets the workspace identity from the request (authenticated user or anonymous).
  */
 function getWorkspaceIdentity(req: Request): string {
-    if (isAuthenticated(req) && req.session?.user?.id) {
-        return req.session.user.id;
-    }
     const anonymousId = req.anonymousId;
     if (anonymousId) {
         return anonymousId;
     }
     // Fallback: generate a new one if none exists
-    const newId = crypto.randomBytes(32).toString("base64");
+    const newId = require("crypto").randomBytes(32).toString("base64");
     return newId;
 }
 
@@ -97,12 +91,77 @@ export async function recoverConversation(req: Request, res: Response) {
 }
 
 /**
- * Handles HTTP GET request to stream workspace chat.
+ * Handles HTTP DELETE request to clear all messages from a conversation.
+ *
+ * @param req - Express request with conversationId URL param
+ * @param res - Express response returning 204 No Content
+ */
+export async function clearConversationMessages(req: Request, res: Response) {
+    const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req);
+    await clearConversationMessagesForWorkspace(workspaceId, conversationId, identity);
+    res.status(204).send();
+}
+
+/**
+ * Handles HTTP POST request to create a new conversation.
+ *
+ * @param req - Express request with creation payload in body
+ * @param res - Express response returning the created conversation record
+ */
+export async function createConversation(req: Request, res: Response) {
+    const input = createConversationSchema.parse(req.body);
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req);
+    const conversation = await createConversationForWorkspace(workspaceId, input, identity);
+    res.status(201).json(conversation);
+}
+
+/**
+ * Handles HTTP DELETE request to delete a conversation.
+ *
+ * @param req - Express request with conversationId URL param
+ * @param res - Express response returning 204 No Content
+ */
+export async function deleteConversation(req: Request, res: Response) {
+    const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req);
+    await deleteConversationForWorkspace(workspaceId, conversationId, identity);
+    res.status(204).send();
+}
+
+/**
+ * Handles HTTP GET request to list messages within a conversation.
+ *
+ * @param req - Express request with conversationId URL param
+ * @param res - Express response returning array of message records
+ */
+export async function listConversationMessages(req: Request, res: Response) {
+    const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req);
+    const messages = await getConversationMessagesForWorkspace(workspaceId, conversationId, identity);
+    res.json(messages);
+}
+
+/**
+ * Handles HTTP POST request to enhance a chat prompt.
+ *
+ * @param req - Express request with prompt enhancement payload
+ * @param res - Express response returning the enhanced prompt
+ */
+export async function enhancePrompt(req: Request, res: Response) {
+    const input = enhancePromptSchema.parse(req.body);
+    const enhanced = await enhanceChatPromptForWorkspace(input);
+    res.json(enhanced);
+}
+
+/**
+ * Handles HTTP POST request to stream workspace chat.
  *
  * @param req - Express request with workspaceId and conversationId URL params
  * @param res - Express response streaming chat response
  */
-export async function streamWorkspaceChatHandler(req: Request, res: Response) {
+export async function streamChat(req: Request, res: Response) {
     const { workspaceId, conversationId } = conversationIdParamSchema.parse(req.params);
     const identity = getWorkspaceIdentity(req);
     await streamWorkspaceChatSvc(workspaceId, conversationId, identity);

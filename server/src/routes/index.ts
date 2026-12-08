@@ -26,13 +26,4 @@ export function registerRoutes(app: Express): void {
     app.use("/api/payment", paymentRoutes);
     app.use("/api/user", userRoutes);
     app.use("/api/integrations", integrationRoutes);
-
-    // Direct audio streaming for HTML5 audio tags and downloads.
-    // Requires an authenticated session; ownership is enforced in the handler.
-    app.get(
-        "/api/audio/:workspaceId/:artifactId",
-        requireAuth,
-        asyncHandler(streamPodcastAudio),
-    );
 }
-

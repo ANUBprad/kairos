@@ -585,6 +585,39 @@
   filter: blur(4px);
 }
 
+/* Use-case blocks alternate: the approach direction opposes the text
+   alignment, so the eye follows each block into place. One-shot only. */
+.use-case-reveal {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 760ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.use-case-reveal[data-visible="false"] {
+  opacity: 0;
+}
+
+.use-case-reveal[data-direction="right"][data-visible="false"] {
+  transform: translate3d(44px, 0, 0);
+}
+
+.use-case-reveal[data-direction="left"][data-visible="false"] {
+  transform: translate3d(-44px, 0, 0);
+}
+
+/* Reduced motion: instant appear, no slide */
+@media (prefers-reduced-motion: reduce) {
+  .use-case-reveal,
+  .use-case-reveal[data-visible="false"] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
 /* Connected research: a quiet, wrapping set of chips. Containers stay small
    so the logos read as a supporting credential rather than the main event. */
 .kairos-integrations-grid {
@@ -1844,6 +1877,13 @@
     opacity: 1 !important;
     transform: none !important;
     filter: none !important;
+    transition: none !important;
+  }
+
+  .use-case-reveal,
+  .use-case-reveal[data-visible="false"] {
+    opacity: 1 !important;
+    transform: none !important;
     transition: none !important;
   }
 

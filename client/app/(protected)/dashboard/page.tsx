@@ -6,6 +6,8 @@ import { useWorkspaces, Workspace } from "@/hooks/use-workspaces";
 import { ThemeLoader } from "@/components/ui/theme-loader";
 import { CreateWorkspaceModal } from "@/features/dashboard";
 import { EditWorkspaceModal } from "@/features/dashboard";
+import { apiFetch } from "@/shared/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -26,6 +28,8 @@ export default function DashboardPage() {
   });
 
   const [searchQuery, setSearchQuery] = useState("");
+
+  const queryClient = useQueryClient();
 
   const togglePin = (workspaceId: string, e?: React.MouseEvent) => {
     if (e) {
@@ -49,8 +53,12 @@ export default function DashboardPage() {
   };
 
   const handleCreateWorkspace = async (title: string, description: string, icon: string) => {
-    setIsCreateOpen(false);
-    setIsCreateOpen(true);
+    await apiFetch<Workspace>("/api/workspaces", {
+      method: "POST",
+      body: JSON.stringify({ title, description, icon }),
+    });
+    // Invalidate the workspaces query so the dashboard refetches
+    queryClient.invalidateQueries({ queryKey: ["workspaces"] });
   };
 
   const handleEditWorkspace = async (id: string, title: string, description: string, icon: string) => {
@@ -206,23 +214,6 @@ export default function DashboardPage() {
           </div>
         ) : null}
       </div>
-
-      {/* 3. Create Workspace Modal */}
-      <CreateWorkspaceModal
-        isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        onSubmit={handleCreateWorkspace}
-        isCreating={false}
-      />
-
-      {/* 4. Edit Workspace Modal */}
-      <EditWorkspaceModal
-        key={editingWorkspace?.id ?? "closed"}
-        workspace={editingWorkspace}
-        onClose={() => setEditingWorkspace(null)}
-        onSubmit={handleEditWorkspace}
-        isUpdating={false}
-      />
     </div>
   );
 }

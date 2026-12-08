@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { Request, Response } from "express";
+import { getAnonymousIdFromCookie, setAnonymousIdCookie } from "../lib/auth.js";
 import {
     createArtifactForWorkspace,
     deleteArtifactForWorkspace,
@@ -34,9 +35,7 @@ import {
  */
 export async function listArtifacts(req: Request, res: Response) {
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
     const artifacts = await listArtifactsForWorkspace(workspaceId, identity);
     res.json(artifacts);
 }
@@ -44,9 +43,7 @@ export async function listArtifacts(req: Request, res: Response) {
 /** Lists viewable legacy artifacts that must be recovered before generation. */
 export async function listLegacyArtifacts(req: Request, res: Response) {
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
     const artifacts = await listLegacyArtifactsForWorkspace(workspaceId, identity);
     res.json(artifacts);
 }
@@ -59,8 +56,8 @@ export async function listLegacyArtifacts(req: Request, res: Response) {
  */
 export async function getArtifact(req: Request, res: Response) {
     const artifact = await findArtifactByIdAndWorkspaceId(
-        req.params.artifactId,
-        req.params.workspaceId,
+        req.params.artifactId as string,
+        req.params.workspaceId as string,
     );
     res.json(artifact);
 }
@@ -74,10 +71,8 @@ export async function getArtifact(req: Request, res: Response) {
 export async function createArtifact(req: Request, res: Response) {
     const input = createArtifactSchema.parse(req.body);
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
-    const artifact = await createArtifactForWorkspace(workspaceId, input, identity);
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
+    const artifact = await createArtifactForWorkspace(workspaceId, identity, input);
     res.status(201).json(artifact);
 }
 
@@ -89,12 +84,11 @@ export async function createArtifact(req: Request, res: Response) {
  */
 export async function deleteArtifact(req: Request, res: Response) {
     const artifact = await findArtifactByIdAndWorkspaceId(
-        req.params.artifactId,
-        req.params.workspaceId,
+        req.params.artifactId as string,
+        req.params.workspaceId as string,
     );
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
+    if (!artifact) throw new NotFoundError("Artifact not found");
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
     await deleteArtifactForWorkspace(artifact.workspaceId, artifact.id, identity);
     res.status(204).send();
 }
@@ -108,10 +102,8 @@ export async function deleteArtifact(req: Request, res: Response) {
 export async function recoverArtifact(req: Request, res: Response) {
     const input = recoverArtifactSchema.parse(req.body);
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
-    const artifact = await recoverArtifactForWorkspace(workspaceId, input, identity);
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
+    const artifact = await recoverArtifactForWorkspace(workspaceId, input.sourceId ?? "", identity, input.sourceIds ?? undefined);
     res.json(artifact);
 }
 
@@ -124,10 +116,8 @@ export async function recoverArtifact(req: Request, res: Response) {
 export async function retryArtifact(req: Request, res: Response) {
     const input = recoverArtifactSchema.parse(req.body);
     const { workspaceId } = workspaceIdParamSchema.parse(req.params);
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
-    const artifact = await retryArtifactForWorkspace(workspaceId, input, identity);
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
+    const artifact = await retryArtifactForWorkspace(workspaceId, input.sourceId ?? "", identity);
     res.json(artifact);
 }
 
@@ -139,12 +129,15 @@ export async function retryArtifact(req: Request, res: Response) {
  */
 export async function processPodcastInterruption(req: Request, res: Response) {
     const artifact = await findArtifactByIdAndWorkspaceId(
-        req.params.artifactId,
-        req.params.workspaceId,
+        req.params.artifactId as string,
+        req.params.workspaceId as string,
     );
-    const identity: string = (isAuthenticated(req) && req.session?.user?.id
-        ? req.session.user.id as string
-        : req.anonymousId as string) || "";
-    await processPodcastInterruptionSvc(artifact.workspaceId, artifact.id, identity);
+    if (!artifact) throw new NotFoundError("Artifact not found");
+    const identity: string = (isAuthenticated(req) && req.anonymousId) as string;
+    const { question, timestamp } = req.body;
+    await processPodcastInterruptionSvc({ artifactId: artifact.id, workspaceId: artifact.workspaceId, userId: identity, question, timestamp });
     res.json({ status: "processing" });
 }
+
+export const interruptPodcast = processPodcastInterruption;
+export const streamPodcastAudio = processPodcastInterruption;

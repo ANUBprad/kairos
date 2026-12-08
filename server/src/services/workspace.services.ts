@@ -12,6 +12,7 @@ import {
 } from "../repository/workspace.repository.js";
 import { NotFoundError } from "../types/app-error.js";
 import { logger } from "../lib/logger.js";
+import { ensureAnonymousUser } from "../repository/user.repository.js";
 import { CreateWorkspaceInput, UpdateWorkspaceInput } from "../validators/workspace.validator.js";
 
 /**
@@ -47,6 +48,17 @@ export async function getWorkspaceByIdForIdentity(
 }
 
 /**
+ * Retrieves a single workspace by ID and verifies ownership.
+ * Alias for getWorkspaceByIdForIdentity.
+ *
+ * @param workspaceId - Unique identifier of the workspace
+ * @param userId - User or anonymous identifier
+ * @returns The matching workspace record
+ * @throws {NotFoundError} When workspace does not exist or does not belong to user
+ */
+export const getWorkspaceByIdForUser = getWorkspaceByIdForIdentity;
+
+/**
  * Creates a new workspace for the given identity (authenticated user or anonymous).
  * After creating the workspace record, also initializes the Pinecone namespace.
  *
@@ -59,6 +71,9 @@ export async function createWorkspaceForIdentity(
     identity: string,
     input: CreateWorkspaceInput,
 ) {
+    // Anonymous identities have no Better Auth user row, but Workspace.userId
+    // is a foreign key. Materialise a minimal owner row first.
+    await ensureAnonymousUser(identity);
     const workspace = await createWorkspaceRecord(identity, input);
     // TODO: Initialize Pinecone namespace for this workspace
     return workspace;

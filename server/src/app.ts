@@ -10,15 +10,13 @@ import { serve } from "inngest/express";
 import { functions } from "./inngest/index.js";
 import { configureInngestServeEnv } from "./inngest/config.js";
 import { assertServerEnv } from "./config/env.js";
-import { optionalAuth, requireAuth, getWorkspaceIdentity, isAuthenticated, setAuthCookie } from "./middleware/require-auth.middleware.js";
-import { authLimiter, globalApiLimiter, healthLimiter, webhookLimiter } from "./middleware/rate-limit.middleware.js";
+import { optionalAuth, getWorkspaceIdentity, isAuthenticated } from "./middleware/require-auth.middleware.js";
+import { authLimiter, globalApiLimiter, healthLimiter } from "./middleware/rate-limit.middleware.js";
 import { REQUEST_ID_HEADER, requestIdMiddleware } from "./middleware/request-id.middleware.js";
 import { getAllowedOrigins, getExpressTrustProxy } from "./config/network.js";
 import { AppError } from "./types/app-error.js";
 import { runHealthChecks } from "./services/health.services.js";
-import { optionalAuth as optionalAuthMiddleware } from "./middleware/require-auth.middleware.js";
-import { handleError as handleChatError } from "./controllers/chat.controller.js";
-import { asyncHandler } from "./utils/async-handler.js";
+import { registerRoutes } from "./routes/index.js";
 
 /**
  * Builds the real Express application (Helmet, CORS, rate limits, CSRF, auth,
@@ -112,8 +110,7 @@ export function createApp(): express.Express {
 
     app.use("/api", optionalAuth, globalApiLimiter);
 
-    // Register feature routes
-    // (routes/index.js should define the actual API routes)
+    registerRoutes(app);
 
     app.use(errorHandler);
     return app;

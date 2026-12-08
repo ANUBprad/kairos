@@ -84,29 +84,13 @@ function providerStatus(accounts: StatusAccount[], provider: IntegrationProvider
 }
 
 /**
- * Gets the workspace identity from the request (authenticated user or anonymous).
- */
-function getWorkspaceIdentity(req: Request): string {
-    if (isAuthenticated(req) && req.session?.user?.id) {
-        return req.session.user.id;
-    }
-    const anonymousId = req.anonymousId;
-    if (anonymousId) {
-        return anonymousId;
-    }
-    const crypto = await import("crypto");
-    const newId = crypto.randomBytes(32).toString("base64");
-    return newId;
-}
-
-/**
  * Handles HTTP GET request to list all connected third-party accounts (Google Drive, Notion) for the current identity.
  *
  * @param req - Express request with authenticated session user or anonymous identity
  * @param res - Express response returning connection status per provider
  */
 export async function getConnectedIntegrations(req: Request, res: Response) {
-    const identity = getWorkspaceIdentity(req);
+    const identity = getWorkspaceIdentity(req) ?? "";
     const accounts = await findConnectedAccountsByUserId(identity);
 
     res.json({
@@ -125,7 +109,7 @@ export async function getConnectedIntegrations(req: Request, res: Response) {
 export async function disconnectIntegration(req: Request, res: Response) {
     const { provider } = req.params;
     const provUpper = String(provider || "").toUpperCase().replace("-", "_") as IntegrationProvider;
-    const identity = getWorkspaceIdentity(req);
+    const identity = getWorkspaceIdentity(req) ?? "";
     await deleteConnectedAccountByProvider(identity, provUpper);
 
     res.json({ success: true });
@@ -138,7 +122,7 @@ export async function disconnectIntegration(req: Request, res: Response) {
  * @param res - Express response returning { url: string }
  */
 export async function getGoogleDriveAuth(req: Request, res: Response) {
-    const identity = getWorkspaceIdentity(req);
+    const identity = getWorkspaceIdentity(req) ?? "";
     const issued = await issueOAuthState({
         userId: identity,
         provider: "GOOGLE_DRIVE",
@@ -149,19 +133,188 @@ export async function getGoogleDriveAuth(req: Request, res: Response) {
 }
 
 /**
- * Handles HTTP GET request to handle the Google Drive OAuth callback.
+ * Handles HTTP GET request for the Google Drive OAuth callback.
  *
  * @param req - Express request with OAuth callback parameters
  * @param res - Express response confirming callback handling
  */
-export async function handleGoogleDriveCallbackRoute(req: Request, res: Response) {
+export async function googleDriveCallback(req: Request, res: Response) {
     const { code, state } = req.query;
-
     const verified = await verifyOAuthState({
         token: String(code),
         cookieNonce: req.cookies["oauth_state_google_drive"],
         provider: "GOOGLE_DRIVE",
     });
-
     res.json({ success: true, verified });
+}
+
+/**
+ * Handles HTTP GET request to list files from Google Drive integration.
+ *
+ * @param req - Express request with workspaceId URL param
+ * @param res - Express response returning array of file records
+ */
+export async function listDriveFiles(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const files = await listGoogleDriveFiles(workspaceId, identity);
+    res.json(files);
+}
+
+/**
+ * Handles HTTP POST request to import a file from Google Drive.
+ *
+ * @param req - Express request with import payload
+ * @param res - Express response returning the imported file record
+ */
+export async function importDriveFile(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const file = await importGoogleDriveFile(workspaceId, identity, req.body);
+    res.json(file);
+}
+
+/**
+ * Handles HTTP GET request to get the Notion OAuth authorization URL.
+ *
+ * @param req - Express request with session user or anonymous identity
+ * @param res - Express response returning { url: string }
+ */
+export async function getNotionAuth(req: Request, res: Response) {
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const issued = await issueOAuthState({
+        userId: identity,
+        provider: "NOTION",
+        returnTo: req.query.returnTo,
+    });
+    setOAuthStateCookie(res, "NOTION", issued.nonce);
+    res.json({ url: issued.token });
+}
+
+/**
+ * Handles HTTP GET request to connect a Notion token.
+ *
+ * @param req - Express request with notion token payload
+ * @param res - Express response confirming connection
+ */
+export async function connectNotionToken(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const { notionToken } = req.body;
+    const identity = getWorkspaceIdentity(req) ?? "";
+    await connectNotionWithToken(workspaceId, notionToken, identity);
+    res.json({ success: true });
+}
+
+/**
+ * Handles HTTP GET request to handle the Notion OAuth callback.
+ *
+ * @param req - Express request with OAuth callback parameters
+ * @param res - Express response confirming callback handling
+ */
+export async function notionOAuthCallback(req: Request, res: Response) {
+    const { code, state } = req.query;
+    const verified = await verifyOAuthState({
+        token: String(code),
+        cookieNonce: req.cookies["oauth_state_notion"],
+        provider: "NOTION",
+    });
+    res.json({ success: true, verified });
+}
+
+/**
+ * Handles HTTP GET request to list Notion pages.
+ *
+ * @param req - Express request with workspaceId URL param
+ * @param res - Express response returning array of page records
+ */
+export async function listPages(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const pages = await listNotionPages(workspaceId, identity);
+    res.json(pages);
+}
+
+/**
+ * Handles HTTP POST request to import a Notion page.
+ *
+ * @param req - Express request with import payload
+ * @param res - Express response returning the imported page record
+ */
+export async function importPage(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const page = await importNotionPage(workspaceId, identity, req.body);
+    res.json(page);
+}
+
+/**
+ * Handles HTTP POST request to export an artifact to Notion.
+ *
+ * @param req - Express request with export payload
+ * @param res - Express response confirming export
+ */
+export async function exportToNotion(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    await exportArtifactToNotion(workspaceId, identity, req.body);
+    res.json({ success: true });
+}
+
+/**
+ * Handles HTTP GET request to get the GitHub OAuth authorization URL.
+ *
+ * @param req - Express request with session user or anonymous identity
+ * @param res - Express response returning { url: string }
+ */
+export async function getGithubAuth(req: Request, res: Response) {
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const issued = await issueOAuthState({
+        userId: identity,
+        provider: "GITHUB",
+        returnTo: req.query.returnTo,
+    });
+    setOAuthStateCookie(res, "GITHUB", issued.nonce);
+    res.json({ url: issued.token });
+}
+
+/**
+ * Handles HTTP GET request to handle the GitHub OAuth callback.
+ *
+ * @param req - Express request with OAuth callback parameters
+ * @param res - Express response confirming callback handling
+ */
+export async function githubCallback(req: Request, res: Response) {
+    const { code, state } = req.query;
+    const verified = await verifyOAuthState({
+        token: String(code),
+        cookieNonce: req.cookies["oauth_state_github"],
+        provider: "GITHUB",
+    });
+    res.json({ success: true, verified });
+}
+
+/**
+ * Handles HTTP POST request to import from GitHub.
+ *
+ * @param req - Express request with import payload
+ * @param res - Express response returning the import result
+ */
+export async function importGithub(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const result = await importGithubRepo(workspaceId, identity, req.body);
+    res.json(result);
+}
+
+/**
+ * Handles HTTP GET request to list GitHub repositories.
+ *
+ * @param req - Express request with workspaceId URL param
+ * @param res - Express response returning array of repository records
+ */
+export async function listGithubRepos(req: Request, res: Response) {
+    const { workspaceId } = workspaceIdParamSchema.parse(req.params);
+    const identity = getWorkspaceIdentity(req) ?? "";
+    const repos = await listUserGithubRepos(workspaceId, identity);
+    res.json(repos);
 }

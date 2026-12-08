@@ -8,8 +8,8 @@ const FOOTER_COLUMNS: { heading: string; links: { label: string; href: string }[
   {
     heading: "Product",
     links: [
-      { label: "Features", href: "/#features" },
-      { label: "Workflow", href: "/#workflow" },
+      { label: "Usage", href: "/#usage" },
+      { label: "Working", href: "/#working" },
       { label: "Pricing", href: "/pricing" },
     ],
   },

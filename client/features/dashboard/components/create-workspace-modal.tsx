@@ -31,7 +31,13 @@ export function CreateWorkspaceModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await onSubmit(title.trim(), description.trim(), icon);
+    try {
+      await onSubmit(title.trim(), description.trim(), icon);
+      onClose();
+    } catch (error) {
+      // Error: keep modal open, form values preserved by useState
+      console.error('Workspace creation failed:', error);
+    }
   };
 
   return (

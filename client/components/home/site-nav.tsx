@@ -6,11 +6,21 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { KairosLogo } from "@/components/brand/kairos-logo";
 import { ThemeToggle } from "@/components/motion/theme-toggle";
 import { cn } from "@/lib/utils";
+import { GITHUB_URL } from "./links";
 
-const NAV_LINKS = [
-  { href: "/#product", label: "Product" },
-  { href: "/#features", label: "Features" },
-  { href: "/docs", label: "Docs" },
+const NAV_LINKS: {
+  href: string;
+  label: string;
+  external?: boolean;
+}[] = [
+  { href: "#about", label: "About" },
+  { href: "#working", label: "Working" },
+  { href: "#usage", label: "Usage" },
+  {
+    href: GITHUB_URL,
+    label: "GitHub",
+    external: true,
+  },
 ];
 
 export function SiteNav() {
@@ -104,6 +114,9 @@ export function SiteNav() {
             <Link
               key={link.label}
               href={link.href}
+              {...(link.external
+                ? { target: "_blank", rel: "noreferrer noopener" }
+                : {})}
               className="text-[13px] font-medium text-foreground-secondary transition-colors hover:text-primary"
             >
               {link.label}
@@ -150,7 +163,7 @@ export function SiteNav() {
                     </Link>
                   ))}
                   <Link
-                    href="/docs"
+                    href={GITHUB_URL}
                     target="_blank"
                     rel="noreferrer noopener"
                     onClick={closeMenu}
