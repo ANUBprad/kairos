@@ -140,7 +140,7 @@ export async function listSources(req: Request, res: Response) {
     const filters = parseListQuery(req.query);
     const sources = await listSourcesForWorkspace(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         filters,
     );
     res.json(sources);
@@ -157,7 +157,7 @@ export async function getSource(req: Request, res: Response) {
     const source = await getSourceForWorkspace(
         workspaceId,
         sourceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
     );
     res.json(source);
 }
@@ -173,7 +173,7 @@ export async function createSource(req: Request, res: Response) {
     const input = parseCreateBody(req.body);
     const source = await createTextOrMarkdownSource(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         input,
     );
     res.status(201).json(source);
@@ -190,7 +190,7 @@ export async function deleteSource(req: Request, res: Response) {
     await deleteSourceForWorkspace(
         workspaceId,
         sourceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
     );
     res.status(204).send();
 }
@@ -206,7 +206,7 @@ export async function bulkDeleteSources(req: Request, res: Response) {
     const input = parseBulkDeleteBody(req.body);
     await bulkDeleteSourcesForWorkspace(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         input.sourceIds,
     );
     res.status(204).send();
@@ -230,7 +230,7 @@ export async function uploadPdf(req: Request, res: Response) {
 
     const source = await uploadPdfSource(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         req.file,
         title,
     );
@@ -253,7 +253,7 @@ export async function uploadImage(req: Request, res: Response) {
 
     const source = await uploadImageSource(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         req.file,
         title,
     );
@@ -272,7 +272,7 @@ export async function importWebsite(req: Request, res: Response) {
     const input = importWebsiteSchema.parse(req.body);
     const source = await importWebsiteSource(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         input,
     );
     res.status(201).json(source);
@@ -289,7 +289,7 @@ export async function importYoutube(req: Request, res: Response) {
     const input = importYoutubeSchema.parse(req.body);
     const source = await importYoutubeSource(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         input,
     );
     res.status(201).json(source);
@@ -306,7 +306,7 @@ export async function importWebSearch(req: Request, res: Response) {
     const input = importWebSearchSchema.parse(req.body);
     const source = await importWebSearchSource(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         input,
     );
     res.status(201).json(source);
@@ -323,7 +323,7 @@ export async function reprocessSource(req: Request, res: Response) {
     const result = await reprocessSourceForWorkspace(
         workspaceId,
         sourceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
     );
     res.json(result);
 }
@@ -339,7 +339,7 @@ export async function reimportSource(req: Request, res: Response) {
     const result = await reimportWebsiteSourceForWorkspace(
         workspaceId,
         sourceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
     );
     res.json(result);
 }
@@ -356,7 +356,7 @@ export async function reprocessSources(req: Request, res: Response) {
     const sourceIds = parsed.success ? parsed.data.sourceIds : undefined;
     const result = await reprocessSourcesForWorkspace(
         workspaceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
         sourceIds,
     );
     res.json(result);
@@ -373,7 +373,7 @@ export async function getSourceChunks(req: Request, res: Response) {
     const result = await getSourceChunksForWorkspace(
         workspaceId,
         sourceId,
-        req.anonymousId ?? "",
+        req.session.user.id,
     );
     res.json(result);
 }

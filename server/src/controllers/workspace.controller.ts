@@ -1,12 +1,15 @@
 import type { Request, Response } from "express";
 import {
-    createWorkspaceForIdentity,
-    deleteWorkspaceForIdentity,
-    getWorkspaceByIdForIdentity,
-    listWorkspacesByIdentity,
-    updateWorkspaceForIdentity,
+    createWorkspaceForAnonymous,
+    deleteWorkspaceForAnonymous,
+    getWorkspaceByIdForAnonymous,
+    listWorkspacesByAnonymous,
+    updateWorkspaceForAnonymous,
 } from "../services/workspace.services.js";
-import { generateAnonymousId } from "../lib/auth.js";
+import {
+    getWorkspaceIdentity,
+    isAuthenticated,
+} from "../middleware/require-auth.middleware.js";
 import { ValidationError } from "../types/app-error.js";
 import { getZodFieldErrors } from "../utils/zod-error.js";
 import {
@@ -76,15 +79,20 @@ function parseUpdateBody(body: unknown) {
 }
 
 /**
- * Gets the anonymous workspace identity from the request.
- * optionalAuth guarantees one is present for /api requests.
+ * Gets the workspace identity from the request (session user or anonymous ID).
  */
 function getWorkspaceIdentityFromReq(req: Request): string {
-    if (req.anonymousId) {
-        return req.anonymousId;
+    if (isAuthenticated(req) && req.session?.user?.id) {
+        return req.session.user.id;
     }
-    // Defensive fallback; optionalAuth normally always supplies this.
-    return generateAnonymousId();
+    const anonymousId = req.anonymousId;
+    if (anonymousId) {
+        return anonymousId;
+    }
+    // Fallback: generate a new one if none exists
+    const crypto = await import("crypto");
+    const newId = crypto.randomBytes(32).toString("base64");
+    return newId;
 }
 
 /**
@@ -95,7 +103,7 @@ function getWorkspaceIdentityFromReq(req: Request): string {
  */
 export async function listWorkspaces(req: Request, res: Response) {
     const identity = getWorkspaceIdentityFromReq(req);
-    const workspaces = await listWorkspacesByIdentity(identity);
+    const workspaces = await listWorkspacesByAnonymous(identity);
     res.json(workspaces);
 }
 
@@ -108,7 +116,7 @@ export async function listWorkspaces(req: Request, res: Response) {
 export async function getWorkspace(req: Request, res: Response) {
     const { workspaceId } = parseWorkspaceId(req.params);
     const identity = getWorkspaceIdentityFromReq(req);
-    const workspace = await getWorkspaceByIdForIdentity(workspaceId, identity);
+    const workspace = await getWorkspaceByIdForAnonymous(workspaceId, identity);
     res.json(workspace);
 }
 
@@ -121,7 +129,7 @@ export async function getWorkspace(req: Request, res: Response) {
 export async function createWorkspace(req: Request, res: Response) {
     const input = parseCreateBody(req.body);
     const identity = getWorkspaceIdentityFromReq(req);
-    const workspace = await createWorkspaceForIdentity(identity, input);
+    const workspace = await createWorkspaceForAnonymous(identity, input);
     res.status(201).json(workspace);
 }
 
@@ -135,7 +143,7 @@ export async function updateWorkspace(req: Request, res: Response) {
     const { workspaceId } = parseWorkspaceId(req.params);
     const input = parseUpdateBody(req.body);
     const identity = getWorkspaceIdentityFromReq(req);
-    const workspace = await updateWorkspaceForIdentity(workspaceId, identity, input);
+    const workspace = await updateWorkspaceForAnonymous(workspaceId, identity, input);
     res.json(workspace);
 }
 
@@ -148,6 +156,6 @@ export async function updateWorkspace(req: Request, res: Response) {
 export async function deleteWorkspace(req: Request, res: Response) {
     const { workspaceId } = parseWorkspaceId(req.params);
     const identity = getWorkspaceIdentityFromReq(req);
-    await deleteWorkspaceForIdentity(workspaceId, identity);
+    await deleteWorkspaceForAnonymous(workspaceId, identity);
     res.status(204).send();
 }

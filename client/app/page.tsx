@@ -1,6 +1,5 @@
 import { SiteNav } from "../components/home/site-nav";
 import { Hero } from "../components/home/hero";
-import { About } from "../components/home/about-section";
 import { Workflow } from "../components/home/workflow";
 import { CinematicPipeline } from "../components/home/cinematic-pipeline";
 import { ScrollReveal } from "../components/home/scroll-motion";
@@ -20,7 +19,6 @@ export default function HomePage() {
 
       <main id="main-content" className="flex-1">
         <Hero />
-        <About />
         <Workflow />
         <ScrollReveal>
           <CinematicPipeline />

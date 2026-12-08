@@ -1,9 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
-import {
-    generateAnonymousId,
-    getAnonymousIdFromCookie,
-    setAnonymousIdCookie,
-} from "../lib/auth.js";
+import { getAnonymousIdFromCookie, setAnonymousIdCookie } from "../lib/auth.js";
+import { PrismaClient } from "../generated/prisma/client.js";
 
 declare module "express-serve-static-core" {
     interface Request {
@@ -12,98 +9,88 @@ declare module "express-serve-static-core" {
     }
 }
 
-function isProduction(): boolean {
-    return process.env.NODE_ENV === "production";
-}
-
 /**
- * Express middleware that optionally attaches an anonymous identity to the
- * request. Unlike requireAuth, this does NOT reject unauthenticated requests.
- *
- * A new signed HttpOnly identity cookie is issued once and reused on every
- * subsequent request, so workspaces persist across reloads.
+ * Express middleware that optionaly fetches the anonymous identity from cookie.
+ * Unlike requireAuth, this does NOT reject unauthenticated requests.
+ * It attaches the anonymousId to req.anonymousId.
  *
  * @param req - Express request
  * @param res - Express response
  * @param next - Express next middleware function
+ * @returns always returns true (never rejects)
  */
 export async function optionalAuth(
     req: Request,
-    res: Response,
+    _res: Response,
     next: NextFunction,
 ): Promise<void> {
-    req.session = null;
+    // Try to get anonymous identity from cookie
+    const anonymousId = getAnonymousIdFromCookie(req.headers as any);
 
-    // The global /api middleware runs first; don't mint a second identity.
-    if (req.anonymousId) {
-        next();
-        return;
+    if (anonymousId) {
+        req.anonymousId = anonymousId;
+        req.session = null;
+    } else {
+        // Generate a new anonymous identity
+        const crypto = await import("crypto");
+        const newId = crypto.randomBytes(32).toString("base64");
+        req.anonymousId = newId;
+        // Cookie will be set by the response handler
+        req.session = null;
     }
 
-    const existing = getAnonymousIdFromCookie(req as unknown as Record<string, unknown>);
-    if (existing) {
-        req.anonymousId = existing;
-        next();
-        return;
-    }
-
-    const anonymousId = generateAnonymousId();
-    req.anonymousId = anonymousId;
-    setAnonymousIdCookie(
-        res as unknown as Record<string, unknown>,
-        anonymousId,
-        isProduction(),
-    );
     next();
 }
 
 /**
- * Express middleware that guarantees an anonymous identity. Identity may come
- * from an earlier optionalAuth pass or from the request cookie.
+ * Express middleware that validates the anonymous identity cookie.
+ * Returns 401 if no valid anonymous identity is present.
+ * Use this only on routes that require anonymous access.
  *
  * @param req - Express request
  * @param res - Express response
  * @param next - Express next middleware function
+ * @returns 401 Unauthorized if no anonymous identity
  */
 export async function requireAuth(
     req: Request,
     res: Response,
     next: NextFunction,
 ): Promise<void> {
-    if (req.anonymousId) {
-        req.session = null;
-        next();
+    const anonymousId = getAnonymousIdFromCookie(req.headers as any);
+
+    if (!anonymousId) {
+        res.status(401).json({ error: "Unauthorized - no anonymous identity" });
         return;
     }
 
-    const existing = getAnonymousIdFromCookie(req as unknown as Record<string, unknown>);
-    if (existing) {
-        req.anonymousId = existing;
-        req.session = null;
-        next();
-        return;
-    }
-
-    res.status(401).json({ error: "Unauthorized - no anonymous identity" });
+    req.anonymousId = anonymousId;
+    req.session = null;
+    next();
 }
 
 /**
  * Helper to get the workspace identity from the request.
+ * Returns the anonymous ID, whichever is available.
  */
 export function getWorkspaceIdentity(req: Request): string | null {
-    return req.anonymousId;
+    if (req.anonymousId) {
+        return req.anonymousId;
+    }
+    return null;
 }
 
 /**
  * Helper to check if the request has an authenticated user.
- * Always returns false since the app uses anonymous identity only.
+ * Always returns false since we use anonymous identity only.
  */
-export function isAuthenticated(_req: Request): boolean {
+export function isAuthenticated(req: Request): boolean {
     return false;
 }
 
 /**
  * Sets the anonymous identity cookie on the response.
+ * The cookie is HttpOnly, SameSite=strict, and secure in production.
  *
  * @param res - Express response
  * @param anonymousId - The identity token to set
@@ -114,9 +101,16 @@ export function setAuthCookie(
     anonymousId: string,
     production: boolean,
 ): void {
-    setAnonymousIdCookie(
-        res as unknown as Record<string, unknown>,
+    const sameSite = production ? "none" : "strict";
+    const secure = production;
+    res.cookie(
+        "anonymous-id",
         anonymousId,
-        production,
+        {
+            httpOnly: true,
+            sameSite: sameSite as const,
+            secure: secure,
+            path: "/",
+        },
     );
 }

@@ -581,28 +581,30 @@ export function CinematicPipeline() {
   return (
     <section
       ref={sectionRef}
-      id="working"
-      className="scroll-mt-24 overflow-hidden border-t border-pipeline-line bg-[#0b0d10] px-0 py-24 text-white sm:py-28"
-      aria-label="From scattered information to connected intelligence"
+      id="pipeline"
+      className="scroll-mt-20 overflow-hidden border-t border-pipeline-line bg-pipeline px-0 py-24 text-pipeline-ink sm:py-28"
+      aria-labelledby="pipeline-heading"
     >
       <div className="kairos-section-wrap">
-        <div className="grid gap-10 sm:grid-cols-2 sm:items-start sm:gap-10 lg:gap-16">
+        <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-end lg:gap-16">
           <div>
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-white/45">
-              From,
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-processing-deep">
+              The Kairos pipeline
             </p>
-            <h2 className="kairos-editorial-title mt-3 text-[36px] leading-[1.02] text-white sm:text-[46px] lg:text-[58px]">
-              Scattered information
+            <h2
+              id="pipeline-heading"
+              className="kairos-editorial-title mt-4 text-[40px] sm:text-[52px] lg:text-[62px]"
+            >
+              From scattered information.
+              <br />
+              <span className="text-processing-deep">To connected intelligence.</span>
             </h2>
           </div>
-          <div className="border-t border-white/15 pt-8 sm:border-l sm:border-t-0 sm:pl-10 sm:pt-0 lg:pl-16">
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-primary">
-              To,
-            </p>
-            <p className="kairos-editorial-title mt-3 text-[36px] leading-[1.02] text-primary sm:text-[46px] lg:text-[58px]">
-              Connected intelligence
-            </p>
-          </div>
+          <p className="max-w-xl pb-1 text-sm leading-relaxed text-pipeline-muted sm:text-[15px]">
+            Bring your documents, websites, videos and knowledge together. Kairos
+            transforms scattered information into a connected knowledge base you
+            can explore, question and create with.
+          </p>
         </div>
       </div>
 
@@ -631,7 +633,7 @@ export function CinematicPipeline() {
 
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 z-20 w-24 bg-gradient-to-r from-[#0b0d10] to-transparent sm:w-32"
+          className="pointer-events-none absolute inset-y-0 left-0 z-20 w-24 bg-gradient-to-r from-pipeline to-transparent sm:w-32"
         />
         <canvas
           ref={canvasRef}

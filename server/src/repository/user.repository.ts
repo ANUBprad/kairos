@@ -1,29 +1,6 @@
 import prisma from "../lib/db.js";
 
 /**
- * Ensures a persisted owner row exists for an anonymous identity.
- *
- * Workspace.userId is a foreign key to User, so an anonymous identity must have
- * a matching minimal user row before a workspace can be created. The row is
- * created once per stable anonymous cookie identity.
- */
-export async function ensureAnonymousUser(userId: string) {
-    const email = `${Buffer.from(userId).toString("hex").slice(0, 40)}@anonymous.kairos.local`;
-
-    await prisma.user.upsert({
-        where: { id: userId },
-        update: {},
-        create: {
-            id: userId,
-            name: "Anonymous",
-            email,
-            createdAt: new Date(),
-        },
-    });
-}
-
-
-/**
  * Queries a user record and their basic profile information by user ID.
  *
  * @param userId - Unique identifier of the user
@@ -94,18 +71,5 @@ export function countUserMessages(userId: string) {
             role: "USER",
             conversation: { workspace: { userId } },
         },
-    });
-}
-
-/**
- * Increments the total artifact creation counter for a user in the database.
- *
- * @param userId - Unique identifier of the user
- * @returns Promise resolving to void
- */
-export function incrementUserArtifactCount(userId: string) {
-    return prisma.user.updateMany({
-        where: { id: userId },
-        data: { totalArtifactsCreated: { increment: 1 } },
     });
 }
