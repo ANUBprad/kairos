@@ -1,5 +1,7 @@
 /// Anonymous identity service.
 
+import { randomBytes } from "node:crypto";
+
 /**
  * Generates a cryptographically secure anonymous identity token.
  * The token is meant to be stored in a signed, HttpOnly cookie.
@@ -7,8 +9,7 @@
  * @returns base64-encoded 32-byte random string
  */
 export function generateAnonymousId(): string {
-    const crypto = await import("crypto");
-    return crypto.randomBytes(32).toString("base64");
+    return randomBytes(32).toString("base64");
 }
 
 /**
