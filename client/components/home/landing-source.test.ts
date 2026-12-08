@@ -21,7 +21,6 @@ test("landing sections render in one continuous narrative order", () => {
     "<Hero",
     "<Workflow",
     "<CinematicPipeline",
-    "<FeatureRows",
     "<UseCases",
   ];
   const positions = sectionTags.map((tag) => page.indexOf(tag));
@@ -39,7 +38,6 @@ test("landing anchors are defined exactly once", () => {
   const pipeline = source("cinematic-pipeline.tsx");
   const integrations = source("integrations-strip.tsx");
   const grounding = source("grounding-intro.tsx");
-  const features = source("feature-rows.tsx");
   const useCases = source("use-cases.tsx");
 
   assert.equal((workflow.match(/^\s+id="workflow"/gm) ?? []).length, 1);
@@ -47,17 +45,13 @@ test("landing anchors are defined exactly once", () => {
   assert.doesNotMatch(pipeline, /id="workflow"/);
   assert.match(integrations, /id="sources"/);
   assert.match(grounding, /id="grounding"/);
-  assert.match(features, /id="features"/);
-  assert.match(useCases, /id="use-cases"/);
-  assert.match(features, /id: "source-library"/);
-  assert.doesNotMatch(features, /id: "sources"/);
+  assert.match(useCases, /id="features"/);
 
   const anchoredSources = {
     workflow,
     pipeline,
     integrations,
     grounding,
-    features,
     useCases,
   };
   const ids = Object.values(anchoredSources).flatMap((text) => [
@@ -74,7 +68,7 @@ test("landing anchors are defined exactly once", () => {
 test("hero uses a local valley photograph with a theme-aware treatment", () => {
   const hero = source("hero.tsx");
 
-  assert.match(hero, /const HERO_IMAGE = "\/landing\/golden-valley-wide\.webp";/);
+  assert.match(hero, /const HERO_IMAGE = "\/landing\/golden-valley-sunset\.png";/);
   assert.match(
     hero,
     /<Image[\s\S]*?src=\{HERO_IMAGE\}[\s\S]*?fill[\s\S]*?preload[\s\S]*?sizes="100vw"/,
@@ -86,7 +80,7 @@ test("hero uses a local valley photograph with a theme-aware treatment", () => {
   assert.match(hero, /Turn your knowledge into <em>clarity\.<\/em>/);
   assert.match(hero, /Get Started/);
   assert.match(hero, /Explore Kairos/);
-  assert.match(hero, /isAuthenticated \? "\/dashboard" : "\/signup"/);
+  assert.match(hero, /href="\/dashboard"/);
   assert.match(hero, /href="#product"/);
   assert.doesNotMatch(hero, /sunrise-beach|\.mp4|<video|new IntersectionObserver/);
 
@@ -125,7 +119,7 @@ test("footer keeps legal and support routes", () => {
   assert.match(footer, /href: "\/pricing"/);
 });
 
-test("footer is a clean link block over a layered landscape scene", () => {
+test("footer places the full-width sunset behind readable content", () => {
   const footer = source("site-footer.tsx");
 
   assert.equal((footer.match(/heading: "/g) ?? []).length, 2);
@@ -139,35 +133,20 @@ test("footer is a clean link block over a layered landscape scene", () => {
   assert.doesNotMatch(footer, /Start with Kairos/);
   assert.doesNotMatch(footer, /kairos-footer-atmosphere|kairos-footer-topline|kairos-footer-meta/);
 
-  assert.match(footer, /aria-hidden="true" className="kairos-footer-scene"/);
-  assert.match(footer, /className="kairos-footer-scene-bg-layer"/);
-  assert.match(footer, /className="kairos-footer-scene-front-layer"/);
-  assert.match(footer, /className="kairos-footer-wordmark">KAIROS</);
-  assert.match(footer, /\/landing\/footer-valley-wide\.webp/);
-  assert.match(footer, /\/landing\/footer-valley-wide-front\.webp/);
-  assert.match(footer, /\/landing\/footer-valley-tall\.webp/);
-  assert.match(footer, /\/landing\/footer-valley-tall-front\.webp/);
-  assert.match(footer, /<source media="\(min-width: 768px\)"/);
+  assert.match(footer, /aria-hidden="true" className="kairos-footer-bg"/);
+  assert.match(footer, /className="kairos-footer-bg-image"/);
+  assert.match(footer, /className="kairos-footer-bg-overlay"/);
+  assert.match(footer, /src="\/landing\/golden-valley-sunset\.png"/);
 
-  assert.match(globals, /\.kairos-footer-scene \{[\s\S]*?height: var\(--footer-scene-height\)/);
-  assert.match(globals, /\.kairos-footer-scene-bg,[\s\S]*?object-fit: cover/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?font-size: clamp\(/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?line-height: 0\.82/);
-  assert.match(globals, /\.dark \.kairos-footer-wordmark \{/);
-  assert.match(globals, /\.kairos-footer-scene-front-layer \{[\s\S]*?z-index: 3/);
-  assert.match(globals, /\.kairos-footer-wordmark \{[\s\S]*?z-index: 2/);
+  assert.match(globals, /\.kairos-footer-bg \{[\s\S]*?position: absolute/);
+  assert.match(globals, /\.kairos-footer-bg-image \{[\s\S]*?object-fit: cover/);
+  assert.match(globals, /\.kairos-footer-bg-overlay \{[\s\S]*?linear-gradient/);
   assert.doesNotMatch(globals, /\.kairos-footer-atmosphere/);
 
-  for (const asset of [
-    "../../public/landing/footer-valley-wide.webp",
-    "../../public/landing/footer-valley-wide-front.webp",
-    "../../public/landing/footer-valley-tall.webp",
-    "../../public/landing/footer-valley-tall-front.webp",
-  ]) {
-    const path = fileURLToPath(new URL(asset, import.meta.url));
-    assert.ok(existsSync(path), `${asset} exists`);
-    assert.ok(statSync(path).size > 20_000, `${asset} is a real landscape layer`);
-  }
+  const asset = "../../public/landing/golden-valley-sunset.png";
+  const path = fileURLToPath(new URL(asset, import.meta.url));
+  assert.ok(existsSync(path), `${asset} exists`);
+  assert.ok(statSync(path).size > 100_000, `${asset} is a real photograph`);
 });
 
 test("connected research uses verified brands in a compact static grid", () => {
@@ -292,7 +271,7 @@ test("landing surfaces and effects use shared design tokens", () => {
     "--landing-orange-text:",
     ".kairos-hero-image",
     ".kairos-nav-drawer",
-    ".kairos-footer-scene",
+    ".kairos-footer-bg",
     ".kairos-integrations-grid",
   ]) {
     assert.ok(globals.includes(token), `${token} is defined in globals.css`);
@@ -310,7 +289,6 @@ test("rendered landing surfaces avoid hardcoded legacy brand and fixed theme col
     "integrations-grid.tsx",
     "scroll-motion.tsx",
     "grounding-intro.tsx",
-    "feature-rows.tsx",
     "use-cases.tsx",
     "site-footer.tsx",
   ];

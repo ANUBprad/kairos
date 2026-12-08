@@ -5,7 +5,6 @@ export { Workflow } from "./workflow";
 export { CinematicPipeline } from "./cinematic-pipeline";
 export { IntegrationsStrip } from "./integrations-strip";
 export { GroundingIntro } from "./grounding-intro";
-export { FeatureRows } from "./feature-rows";
 export { UseCases } from "./use-cases";
 export { SiteFooter } from "./site-footer";
 export { ShowcaseFrame } from "./showcase-frame";

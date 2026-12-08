@@ -15,7 +15,7 @@ export function HeroSection({ isAuthenticated = false }: HeroSectionProps) {
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden">
       {/* Golden Valley Background */}
       <div
-        className="absolute inset-0 bg-[url('/landing/golden-valley-wide.webp')] bg-cover bg-center top-0 left-0 w-full h-full opacity-95"
+        className="absolute inset-0 bg-[url('/landing/golden-valley-sunset.png')] bg-cover bg-center top-0 left-0 w-full h-full opacity-95"
         aria-hidden="true"
       />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">

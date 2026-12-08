@@ -28,6 +28,18 @@ export function SiteFooter() {
 
   return (
     <footer className="kairos-footer relative isolate overflow-hidden">
+      <div aria-hidden="true" className="kairos-footer-bg">
+        <img
+          src="/landing/golden-valley-sunset.png"
+          alt=""
+          className="kairos-footer-bg-image"
+          draggable={false}
+          loading="lazy"
+          decoding="async"
+        />
+        <div className="kairos-footer-bg-overlay" />
+      </div>
+
       <div className="kairos-section-wrap kairos-footer-content relative z-10">
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)] lg:gap-16">
           <div className="max-w-sm">
@@ -91,19 +103,6 @@ export function SiteFooter() {
             </a>
           </div>
         </div>
-      </div>
-
-      <div aria-hidden="true" className="kairos-footer-scene">
-        <img
-          src="/landing/golden-valley-sunset.webp"
-          alt=""
-          className="kairos-footer-scene-bg"
-          draggable={false}
-          loading="lazy"
-          decoding="async"
-        />
-        <div className="kairos-footer-scene-tint" />
-        <div className="kairos-footer-scene-fade" />
       </div>
     </footer>
   );

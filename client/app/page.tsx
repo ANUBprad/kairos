@@ -2,7 +2,6 @@ import { SiteNav } from "../components/home/site-nav";
 import { Hero } from "../components/home/hero";
 import { Workflow } from "../components/home/workflow";
 import { CinematicPipeline } from "../components/home/cinematic-pipeline";
-import { FeatureRows } from "../components/home/feature-rows";
 import { ScrollReveal } from "../components/home/scroll-motion";
 import { UseCases } from "../components/home/use-cases";
 import { SiteFooter } from "../components/home/site-footer";
@@ -24,7 +23,6 @@ export default function HomePage() {
         <ScrollReveal>
           <CinematicPipeline />
         </ScrollReveal>
-        <FeatureRows />
         <UseCases />
       </main>
 

@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 
-const HERO_IMAGE = "/landing/golden-valley-wide.webp";
+const HERO_IMAGE = "/landing/golden-valley-sunset.png";
 
 const SOURCES = [
   "PDFs",

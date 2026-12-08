@@ -1698,24 +1698,21 @@
   transform: rotate(180deg);
 }
 
-/* Cinematic footer. The landscape is one full-bleed band beneath the footer
-   content. Two pixel-aligned layers — the complete photograph and a matching
-   cutout with a transparent sky — place the KAIROS wordmark between them, so
-   the mountain genuinely overlaps the type instead of sitting behind a flat
-   watermark. */
+/* Cinematic footer. The Golden Valley sunset is the full-bleed background of
+   the entire footer, with a dark scrim keeping the light footer ink readable
+   while the sunset and its reflection stay visible. */
 .kairos-footer {
-  --footer-wordmark: #2f2118;
-  --footer-scene-height: clamp(240px, 78vw, 560px);
   background: var(--background);
-  color: var(--foreground);
-}
-
-/* The scene stays a bright golden-hour photograph in both themes, and the
-   theme tint sits above this layer. A pale wordmark would vanish through that
-   tint, so dark mode keeps the same deep ink at a slightly higher opacity:
-   it reads as a shadow on the valley instead of a washed-out highlight. */
-.dark .kairos-footer {
-  --footer-wordmark: #241a12;
+  color: #f7f2ea;
+  /* The Golden Valley photograph is bright, so the footer fixes a light ink
+     palette over its dark scrim in both themes. */
+  --foreground: #f7f2ea;
+  --foreground-secondary: #ece5da;
+  --foreground-muted: #d7cec1;
+  --muted-foreground: #ddd5c9;
+  --border: rgb(255 255 255 / 0.16);
+  --primary-text: #ffb27a;
+  --primary-text-deep: #ffc79b;
 }
 
 .kairos-footer-content {
@@ -1781,109 +1778,44 @@
   color: var(--primary);
 }
 
-.kairos-footer-scene {
-  position: relative;
-  height: var(--footer-scene-height);
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--background);
-}
-
-.kairos-footer-scene picture {
+/* Full-bleed Golden Valley sunset behind the whole footer. The scrim keeps the
+   light footer ink readable while leaving the sunset and reflection visible. */
+.kairos-footer-bg {
   position: absolute;
   inset: 0;
-  display: block;
-}
-
-.kairos-footer-scene-bg-layer {
   z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.kairos-footer-scene-front-layer {
-  z-index: 3;
-}
-
-.kairos-footer-scene-bg,
-.kairos-footer-scene-front {
+.kairos-footer-bg-image {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 78%;
+  object-position: 50% 62%;
 }
 
-.kairos-footer-wordmark {
-  position: absolute;
-  top: 38%;
-  left: 50%;
-  z-index: 2;
-  transform: translateX(-50%);
-  color: var(--footer-wordmark);
-  font-family: var(--font-kairos-display);
-  font-size: clamp(4rem, 24vw, 9.5rem);
-  font-weight: 650;
-  letter-spacing: -0.06em;
-  line-height: 0.82;
-  opacity: 0.42;
-  pointer-events: none;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.kairos-footer-scene-tint,
-.kairos-footer-scene-fade {
+.kairos-footer-bg-overlay {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-}
-
-.kairos-footer-scene-tint {
-  z-index: 4;
-  background: transparent;
-}
-
-.kairos-footer-scene-fade {
-  z-index: 5;
-  background: linear-gradient(
-    180deg,
-    var(--background) 0%,
-    color-mix(in srgb, var(--background) 70%, transparent) 12%,
-    transparent 32%
-  );
-}
-
-.dark .kairos-footer-wordmark {
-  opacity: 0.5;
-}
-
-.dark .kairos-footer-scene-tint {
   background:
     linear-gradient(
       180deg,
-      rgb(17 17 17 / 0.55) 0%,
-      rgb(17 17 17 / 0.18) 46%,
-      rgb(17 17 17 / 0.42) 100%
+      rgb(8 8 8 / 0.82) 0%,
+      rgb(8 8 8 / 0.58) 42%,
+      rgb(8 8 8 / 0.88) 100%
     ),
     radial-gradient(
-      ellipse 58% 46% at 50% 64%,
-      transparent 38%,
-      rgb(17 17 17 / 0.24) 100%
+      ellipse 82% 72% at 50% 28%,
+      transparent 28%,
+      rgb(8 8 8 / 0.42) 100%
     );
 }
 
 @media (min-width: 768px) {
-  .kairos-footer {
-    --footer-scene-height: clamp(300px, 42vw, 520px);
-  }
-
-  .kairos-footer-scene-bg,
-  .kairos-footer-scene-front {
-    object-position: 50% 50%;
-  }
-
-  .kairos-footer-wordmark {
-    top: 24%;
-    font-size: clamp(7rem, 22vw, 25rem);
+  .kairos-footer-bg-image {
+    object-position: 50% 55%;
   }
 }
 
